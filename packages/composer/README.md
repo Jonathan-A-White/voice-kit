@@ -117,7 +117,8 @@ those. Whatever ends a hold (letting go, sliding off the mic, the phone taking t
 shown stay in the box, and the pauses of a long hold lose none. It never sends and never saves, and the button is `type="button"`, so a
 `<form>` is not submitted: the box's own Save or Send does that. Space or Enter held on the mic is a hold. On a browser with no speech
 support nothing is drawn and the box works as before. Each mic changes only its own box, so two on a page are safe; the words go after
-what the box held when the hold began, so a box typed into during a hold takes the words at that point, not the new text.
+what the box held when the hold began, so a box typed into during a hold takes the words at that point, not the new text. Pressing again
+before the recogniser has settled the last hold keeps both, in order; a box your Save empties meanwhile stays empty.
 
 | Prop         | What it does |
 | ------------ | ------------ |

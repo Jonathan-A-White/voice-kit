@@ -35,6 +35,11 @@ export interface MicFieldProps {
   transcriber?: Transcriber;
 }
 
+/** One hold's words, as far as they are known. */
+interface Said {
+  words: string;
+}
+
 /** The words heard added after what the box held: one space between them unless the box is empty or already ends in white space. */
 function appended(base: string, words: string): string {
   const said = words.trim();
@@ -43,13 +48,15 @@ function appended(base: string, words: string): string {
 }
 
 export function MicField({ value, onChange, label = 'Hold to talk', lang, strictLang, appName, onNotice, disabled = false, className, settings, transcriber }: MicFieldProps) {
-  // What the box held when this hold began: the words heard are added after it, however the box changed since.
-  const base = useRef(value);
   const latest = useRef({ value, onChange, onNotice });
   latest.current = { value, onChange, onNotice };
 
-  const put = useCallback((words: string) => {
-    const next = appended(base.current, words);
+  // The box is what it held before the hold, then the words of each hold in turn. More than one hold is in play when he presses
+  // again before the recogniser has settled the last one: `open` are those not yet ended, oldest first.
+  const run = useRef<{ base: string; holds: Said[]; open: Said[]; ending?: Said }>({ base: value, holds: [], open: [] });
+
+  const write = useCallback(() => {
+    const next = run.current.holds.reduce((text, hold) => appended(text, hold.words), run.current.base);
     if (next !== latest.current.value) latest.current.onChange(next);
   }, []);
 
@@ -59,17 +66,41 @@ export function MicField({ value, onChange, label = 'Hold to talk', lang, strict
     strictLang,
     appName,
     onHoldStart: () => {
-      base.current = latest.current.value;
+      const now = run.current;
+      // no hold still awaited, or the box emptied since: start again from the box as it is, typing since the last hold and all
+      if (now.open.length === 0 || !latest.current.value) {
+        now.base = latest.current.value;
+        now.holds = [];
+      }
+      const hold = { words: '' };
+      now.holds.push(hold);
+      now.open.push(hold);
+    },
+    // called just before that hold's onWords: a release settles the oldest hold, any other end is the one being held (the newest)
+    onHoldEnd: ({ ended }) => {
+      run.current.ending = ended === 'release' ? run.current.open.shift() : run.current.open.pop();
     },
     // every hold's words, however it ended: a release settles them, any other end keeps the words heard so far
-    onWords: (words) => put(words),
+    onWords: (words) => {
+      const hold = run.current.ending;
+      if (!hold) return;
+      // Nothing new to show, or the words shown are gone with the box emptied since (the app's own Save while the recogniser
+      // was still settling): the box is left as it is, so what was saved does not come back into it.
+      const shown = hold.words.trim();
+      if (shown && (shown === words.trim() || !latest.current.value)) return;
+      hold.words = words;
+      write();
+    },
   });
 
-  // the words so far, as they are heard
+  // the words so far, as they are heard: they are the newest hold's
   const { listening, transcript } = talk;
   useEffect(() => {
-    if (listening && transcript.trim()) put(transcript);
-  }, [listening, transcript, put]);
+    const hold = run.current.open.at(-1);
+    if (!listening || !hold || !transcript.trim()) return;
+    hold.words = transcript;
+    write();
+  }, [listening, transcript, write]);
 
   // the notice goes to the app when it changes, not on mount
   const said = useRef<string | undefined>(undefined);

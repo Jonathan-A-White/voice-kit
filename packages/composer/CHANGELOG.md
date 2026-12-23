@@ -9,7 +9,8 @@ Newest first. Breaking changes come first in a release, each with its migration 
   `onChange(text)` and draws only the mic. The words appear in the box as he speaks, added after what it held, never replacing it, and
   whatever ends a hold (release, slide off, the recogniser failing, the page hidden) the words shown stay. It never sends, never
   saves and submits no form; Space or Enter held on the mic is a hold; with no speech support nothing is drawn; each one's words go to
-  its own `onChange`, so with two on a page only the held one gets them. Styles `bk-composer__micfield` (and the property
+  its own `onChange`, so with two on a page only the held one gets them. A second press before the last words have settled keeps both
+  holds in order, and a box the app empties meanwhile (its Save) stays empty. Styles `bk-composer__micfield` (and the property
   `--bk-composer-micfield-size`) in `styles.css`. README section 'A mic for one text box'.
 
 ## 0.8.1 (2026-10-23, not yet tagged)
