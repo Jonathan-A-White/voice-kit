@@ -549,7 +549,7 @@ describe('the Composer, a press before the last hold has settled (mw-06ggew.28)'
   }
 
   it('the bar stays under his finger when the older hold keeps its words, and the newer send leaves them', async () => {
-    const onSend = vi.fn((_: string) => true);
+    const onSend = vi.fn<(text: string) => boolean>(() => true);
     const takes = await twoHolds(onSend);
     const held = bar();
     await takes[0]!.settle();
@@ -562,7 +562,7 @@ describe('the Composer, a press before the last hold has settled (mw-06ggew.28)'
   });
 
   it('the older hold being sent leaves the words the newer one kept', async () => {
-    const onSend = vi.fn((_: string) => true);
+    const onSend = vi.fn<(text: string) => boolean>(() => true);
     const takes = await twoHolds(onSend);
     takes[1]!.hear('two');
     fireEvent.pointerCancel(bar());
