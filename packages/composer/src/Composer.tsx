@@ -178,7 +178,7 @@ export interface ComposerProps {
   /**
    * Which shows first, and again after a send: 'bar' (the hold bar) or 'box' (the text box; in 'speak' layout with attach and camera on its
    * left and the mic standing in for Send until there is something to send; the mic brings the bar out). Default: the bar in 'speak',
-   * the box in 'type'. Changed after mount, the composer shows the new one (a share with no words opens the bar).
+   * the box in 'type'. Changed after mount, the composer shows the new one (a share with no words opens the bar); words in the box keep the box.
    */
   open?: ComposerOpen;
   /** How audio becomes text: the browser's speech recogniser (browserSpeech) unless given, or transcribeRecording(fn). */
@@ -319,6 +319,9 @@ export function Composer({
   const { mode, talk, send: sendBy, attach, camera, lang } = settings;
   // The bar, not the text box, is what he sees first (the app opens it so, and there is a mic at all).
   const barFirst = settings.open === 'bar' && talk !== 'off';
+  // The layout as it is now, for code that runs after an await: the app may have changed `open` meanwhile (mw-06ggew.53).
+  const barFirstNow = useRef(barFirst);
+  barFirstNow.current = barFirst;
   const [ownText, setOwnText] = useState(initialText);
   // The app owns the box's words when it gives `text`; else they are the composer's own. Either way onTextChange hears each change.
   const text = textProp ?? ownText;
@@ -332,10 +335,21 @@ export function Composer({
     onTextChange?.(value);
   }
   const [files, setFiles] = useState<Pending[]>([]);
-  // The hold-to-talk bar is out in place of the text box: 'speak' opens with it, the mic brings it out.
-  const [voice, setVoice] = useState(barFirst);
+  // The hold-to-talk bar is out in place of the text box. It takes the box's place only when the composer opens empty, when a send
+  // leaves it empty, or when he asks for it (the mic): never because the words in the box were deleted (mw-06ggew.53).
+  const [voice, setVoice] = useState(barFirst && !text.trim());
   // A hold ended without sending and its words wait in the box (until they are sent).
   const [kept, setKept] = useState(false);
+  // What the box's words being changed, by him, the app or a hold, means for the two above. Read as a change, not as what the box
+  // holds now: an app that owns the text may give back a hold's kept words later, and until then the box is still empty.
+  const [shownText, setShownText] = useState(text);
+  if (shownText !== text) {
+    setShownText(text);
+    // words came: the box stays when they are deleted
+    if (text.trim()) setVoice(false);
+    // the box was emptied: what was kept has gone with its words
+    else if (shownText.trim()) setKept(false);
+  }
   // How many times a hold has kept words: a typed send takes its note away only if none were kept while it was on its way (mw-06ggew.48).
   const keptCount = useRef(0);
   // How many sends are under way: a spoken send can begin while an earlier one is still on its way (mw-06ggew.35).
@@ -364,7 +378,7 @@ export function Composer({
   useEffect(() => {
     if (shownMode.current === barFirst) return;
     shownMode.current = barFirst;
-    setVoice(barFirst);
+    setVoice(barFirst && !latest.current.trim());
   }, [barFirst]);
 
   useEffect(() => {
@@ -429,8 +443,8 @@ export function Composer({
   }
 
   /**
-   * It went: what went leaves, and with the box then empty 'speak' goes back to the bar; with words left the box stays, so a bar never
-   * takes its place while he clears them (mw-06ggew.48). A send from the box takes out of it what it held when the send began (`held`).
+   * It went: what went leaves, and with the box then empty the layout goes back to what it is now, the bar in 'speak' (mw-06ggew.53);
+   * with words left the box stays, so a bar never takes its place while he clears them (mw-06ggew.48). A send from the box takes out of it what it held when the send began (`held`).
    * A spoken send was not from the box (no `held`): words there are a newer hold's, kept while this one was on its way (mw-06ggew.28).
    * `saidBefore` is saidCount as the send began: a notice said since then stays (mw-06ggew.45).
    */
@@ -438,9 +452,8 @@ export function Composer({
     forget(went);
     setFiles((current) => current.filter((file) => !went.includes(file)));
     if (held !== undefined) setText((current) => withoutSent(current, held));
-    if (!latest.current.trim()) setKept(false);
     if (saidCount.current === saidBefore) setNotice(undefined);
-    setVoice(barFirst && !latest.current.trim());
+    setVoice(barFirstNow.current && !latest.current.trim());
   }
 
   function press() {
@@ -552,7 +565,7 @@ export function Composer({
     label: labels.send,
     placement,
   });
-  // The bar takes the text box's place while there are no words in it, and stays while he holds it: an older hold can put words
+  // The bar, when it is out (`voice`), is shown while there are no words in the box, and stays while he holds it: an older hold can put words
   // in the box meanwhile, and a bar taken from under his finger never hears him let go (mw-06ggew.28).
   const barOut = talk !== 'off' && hold.supported && (holding || (voice && text.trim().length === 0));
   // Pictures or files alone leave the mic beside Send; a voice note recorded (one per message), or words, take it away.

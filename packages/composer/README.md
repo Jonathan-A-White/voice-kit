@@ -266,8 +266,10 @@ not a button.
 ```
 
 **`open`: which comes first.** `'box'` opens on the text box with attach and camera on its left and the mic standing in for Send until there
-is something to send; the mic brings the bar out. `'bar'` opens on the bar. The composer goes back to it after a send, and takes a change
-made after mount (so a share with no words can open the bar). With `talk: 'off'` the box is all there is.
+is something to send; the mic brings the bar out. `'bar'` opens on the bar. The composer goes back to it after a send that leaves the box
+empty, and takes a change made after mount (so a share with no words can open the bar). With words in the box the box stays, and deleting
+them does not bring the bar back: it takes the box's place only on an empty open, an empty send, or the mic. With `talk: 'off'` the box is
+all there is.
 
 ```tsx
 <Composer open="box" settings={{ attach: true, camera: true }} ... />

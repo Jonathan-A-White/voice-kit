@@ -3,7 +3,7 @@
 // (Lampas's Talk sheet, Reader, Welcome, LetterDrill). talk hold|tap|off from the same settings; Space/Enter held on the
 // bar is a hold; holdDelayMs waits before listening starts; a slide off cancels and says so to onHoldEnd, its words handed on kept.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { browserSpeech, Composer, LATCH_MS, TalkBar, useTalk, type ComposerMessage, type ListenResult, type Transcriber } from '../src/index.js';
 import { useBarPress } from '../src/useTalk.js';
@@ -840,5 +840,140 @@ describe('the Composer, what happens while a send is on its way (mw-06ggew.45)',
     act(() => transcriber.yields('one'));
     await up();
     expect(screen.queryByRole('alert')?.textContent).toBe('Too big. The words went without the voice note.');
+  });
+
+  describe('the kept note, the layout and the box, after what he or the app does (mw-06ggew.53)', () => {
+    const KEPT = 'Kept what you said: tap Send.';
+    const note = () => screen.queryByText(KEPT);
+    const noBar = () => screen.queryByRole('button', { name: BAR });
+
+    /** A hold, send by button, heard 'one' and settled: the words are kept in the box. */
+    async function keepOne(app: (transcriber: Transcriber) => React.ReactElement) {
+      const { transcriber, takes } = slowTranscriber();
+      render(app(transcriber));
+      await down();
+      takes[0]!.hear('one');
+      await up();
+      await takes[0]!.settle({ ok: true, text: 'one', mode: 'on-device' });
+    }
+
+    /** An app that owns the box's words, with a button of its own that clears them. */
+    function OwnDraft({ transcriber }: { transcriber: Transcriber }) {
+      const [draft, setDraft] = useState('');
+      return (
+        <>
+          <button type="button" onClick={() => setDraft('')}>
+            app clears
+          </button>
+          <Composer transcriber={transcriber} settings={{ send: 'button' }} onSend={() => true} text={draft} onTextChange={setDraft} />
+        </>
+      );
+    }
+
+    it('a hold that keeps words into an empty box shows the note', async () => {
+      await keepOne((transcriber) => <Composer transcriber={transcriber} settings={{ send: 'button' }} onSend={() => true} />);
+      expect(field().value).toBe('one');
+      expect(note()).not.toBeNull();
+    });
+
+    it('ends the kept note when he clears the box, so it does not stand over words he types', async () => {
+      await keepOne((transcriber) => <Composer transcriber={transcriber} settings={{ send: 'button' }} onSend={() => true} />);
+      type('');
+      type('mine');
+      expect(note()).toBeNull();
+    });
+
+    it('ends the kept note when the app clears its own text', async () => {
+      await keepOne((transcriber) => <OwnDraft transcriber={transcriber} />);
+      expect(note()).not.toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'app clears' }));
+      type('mine');
+      expect(note()).toBeNull();
+    });
+
+    it("does not end the note of a newer hold whose words the app's store has not given back yet", async () => {
+      const { transcriber, takes } = slowTranscriber();
+      const { onSend, answers } = heldSends();
+      function SlowStore() {
+        const [draft, setDraft] = useState('');
+        return <Composer transcriber={transcriber} onSend={onSend} text={draft} onTextChange={(next) => setTimeout(() => setDraft(next), 100)} />;
+      }
+      render(<SlowStore />);
+      await down();
+      takes[0]!.hear('one');
+      await up();
+      await down();
+      await takes[0]!.settle({ ok: true, text: 'one', mode: 'on-device' });
+      takes[1]!.hear('two');
+      fireEvent.pointerCancel(bar());
+      await pass();
+      await answers[0]!(true);
+      await pass(100);
+      expect(field().value).toBe('two');
+      expect(note()).not.toBeNull();
+    });
+
+    it.each([
+      ['box', 'bar'],
+      ['bar', 'box'],
+    ] as const)("after a typed send the app's new layout stands: '%s' changed to '%s' while it was on its way", async (from, to) => {
+      const { onSend, answers } = heldSends();
+      const transcriber = fakeTranscriber();
+      const composer = (open: 'bar' | 'box') => <Composer open={open} transcriber={transcriber} onSend={onSend} />;
+      const { rerender } = render(composer(from));
+      if (from === 'bar') fireEvent.click(screen.getByRole('button', { name: 'Type a message' }));
+      type('one');
+      await tapSend();
+      rerender(composer(to));
+      await answers[0]!(true);
+      expect(screen.queryByRole('textbox') === null).toBe(to === 'bar');
+      expect(noBar() === null).toBe(to === 'box');
+    });
+
+    it('keeps the box when he clears the words it opened with (initialText)', () => {
+      render(<Composer open="bar" initialText="draft" transcriber={fakeTranscriber()} onSend={() => true} />);
+      type('');
+      expect(screen.queryByRole('textbox')).not.toBeNull();
+      expect(noBar()).toBeNull();
+    });
+
+    it("keeps the box when he clears the app's words that arrived after it opened", async () => {
+      function Restoring() {
+        const [draft, setDraft] = useState('');
+        useEffect(() => {
+          setTimeout(() => setDraft('restored'), 100);
+        }, []);
+        return <Composer open="bar" transcriber={fakeTranscriber()} onSend={() => true} text={draft} onTextChange={setDraft} />;
+      }
+      render(<Restoring />);
+      await pass(100);
+      expect(field().value).toBe('restored');
+      type('');
+      expect(screen.queryByRole('textbox')).not.toBeNull();
+      expect(noBar()).toBeNull();
+    });
+
+    it("keeps the box when the app changes to 'bar' while there are words, and he then clears them", () => {
+      const transcriber = fakeTranscriber();
+      const composer = (open: 'bar' | 'box') => <Composer open={open} transcriber={transcriber} onSend={() => true} />;
+      const { rerender } = render(composer('box'));
+      type('words');
+      rerender(composer('bar'));
+      type('');
+      expect(screen.queryByRole('textbox')).not.toBeNull();
+      expect(noBar()).toBeNull();
+    });
+
+    it('the mic button still brings the bar out', () => {
+      render(<Composer open="box" transcriber={fakeTranscriber()} onSend={() => true} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Speak a message' }));
+      expect(noBar()).not.toBeNull();
+    });
+
+    it('opens on the bar when it opens empty with the bar first', () => {
+      render(<Composer open="bar" transcriber={fakeTranscriber()} onSend={() => true} />);
+      expect(noBar()).not.toBeNull();
+      expect(screen.queryByRole('textbox')).toBeNull();
+    });
   });
 });
