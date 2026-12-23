@@ -11,6 +11,11 @@ Each library keeps its own changelog; this one records the repo's releases and p
 - [@voice-kit/wake](packages/wake/CHANGELOG.md)
 - [@voice-kit/handsfree](packages/handsfree/CHANGELOG.md)
 
+## v0.21.1 (2026-12-23)
+
+- @voice-kit/composer 0.9.1 (mw-06ggew.27): the microphone no longer stays open after he lets go of a press made just as the bar is drawn
+  or as the last hold ends. See [its changelog](packages/composer/CHANGELOG.md).
+
 ## v0.21.0 (2026-11-14)
 
 - @voice-kit/handsfree 0.2.0 (mw-rl10piw.3): a spoken-command router (`normaliseSpoken`, `defineSpoken`, `route`: words to a named

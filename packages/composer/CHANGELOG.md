@@ -2,6 +2,12 @@
 
 Newest first. Breaking changes come first in a release, each with its migration in one sentence.
 
+## 0.9.1 (2026-12-23, not yet tagged)
+
+- Fixed (mw-06ggew.27): the microphone could stay open after he let go. A press that landed just after the bar was drawn, or just after
+  the last hold ended, was wiped by a passive effect that ran late, so letting go called nothing. `useTalk`'s bar press now resets in a
+  layout effect, which runs before any press can follow the draw (the Composer, `TalkBar` and `MicField` all use it).
+
 ## 0.9.0 (not yet tagged)
 
 - New (mw-06ggew.23): `MicField`, a hold-to-talk microphone beside any single text box or text area in an app's own form (the first
