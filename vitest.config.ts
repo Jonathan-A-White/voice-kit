@@ -22,6 +22,8 @@ export default defineConfig({
   oxc: { jsx: { runtime: 'automatic' } },
   test: {
     environment: 'node',
+    // closing a Chromium browser on a loaded host can outrun vitest's 10 s, which failed the gate with every test passing
+    hookTimeout: 60_000,
     include: ['packages/*/tests/**/*.test.{ts,tsx}', 'examples/*/tests/**/*.test.ts', 'scripts/*.test.mjs', 'scripts/wake-probe/*.test.mjs'],
   },
 });
