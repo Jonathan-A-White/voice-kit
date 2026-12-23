@@ -24,6 +24,8 @@ export default defineConfig({
     environment: 'node',
     // closing a Chromium browser on a loaded host can outrun vitest's 10 s, which failed the gate with every test passing
     hookTimeout: 60_000,
+    // and a test its 5 s; the body of a timed-out test runs on into the tests after it, so one timeout fails dozens
+    testTimeout: 60_000,
     include: ['packages/*/tests/**/*.test.{ts,tsx}', 'examples/*/tests/**/*.test.ts', 'scripts/*.test.mjs', 'scripts/wake-probe/*.test.mjs'],
   },
 });
