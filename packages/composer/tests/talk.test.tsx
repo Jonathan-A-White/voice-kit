@@ -4,7 +4,7 @@
 // bar is a hold; holdDelayMs waits before listening starts; a slide off cancels and says so to onHoldEnd, its words handed on kept.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
-import { browserSpeech, LATCH_MS, TalkBar, useTalk } from '../src/index.js';
+import { browserSpeech, LATCH_MS, TalkBar, useTalk, type ListenResult, type Transcriber } from '../src/index.js';
 import { useBarPress } from '../src/useTalk.js';
 import { clearInputs, FakeRecognizer, fakeTranscriber, installRecognizer } from './support/fakes.js';
 
@@ -435,5 +435,100 @@ describe('useTalk, strictLang (mw-fu7dqf.3)', () => {
     await pass();
     expect(kinds.at(-1)).toBe('language-not-supported');
     expect(FakeRecognizer.instances.map((r) => r.lang)).toEqual(['el-GR', 'el-GR']);
+  });
+});
+
+/** A transcriber whose holds are each their own and settle only when the test says, so an older one can settle after a newer one has begun. */
+function slowTranscriber() {
+  const takes: { hear(words: string): void; end(): void; settle(result?: ListenResult): Promise<void> }[] = [];
+  const transcriber: Transcriber = {
+    supported: () => true,
+    start(options) {
+      let resolve: (result: ListenResult) => void = () => {};
+      const settled = new Promise<ListenResult>((done) => (resolve = done));
+      takes.push({
+        hear: (words) => act(() => options.onInterim?.(words)),
+        end: () => act(() => options.onEnd?.()),
+        settle: async (result = { ok: true, text: '', mode: 'on-device' }) => {
+          resolve(result);
+          await pass();
+        },
+      });
+      return { ok: true, session: { mode: 'on-device', stop: () => settled, abort: () => {} } };
+    },
+  };
+  return { transcriber, takes };
+}
+
+describe('a press before the last hold has settled (mw-06ggew.28)', () => {
+  it('each hold hands on its own words, once', async () => {
+    const { transcriber, takes } = slowTranscriber();
+    const onWords = vi.fn();
+    render(<TalkBar transcriber={transcriber} onWords={onWords} />);
+    await down();
+    takes[0]!.hear('one');
+    await up();
+    await down();
+    takes[1]!.hear('two');
+    await takes[0]!.settle();
+    expect(onWords.mock.calls.map((call) => call[0])).toEqual(['one']);
+    await up();
+    await takes[1]!.settle({ ok: true, text: 'two', mode: 'on-device' });
+    expect(onWords.mock.calls.map((call) => call[0])).toEqual(['one', 'two']);
+  });
+
+  it('the older hold keeps its words when nothing is heard yet in the newer one', async () => {
+    const { transcriber, takes } = slowTranscriber();
+    const onWords = vi.fn();
+    render(<TalkBar transcriber={transcriber} onWords={onWords} />);
+    await down();
+    takes[0]!.hear('one');
+    await up();
+    await down();
+    await takes[0]!.settle();
+    expect(onWords.mock.calls.map((call) => call[0])).toEqual(['one']);
+  });
+
+  it.each<[string, ListenResult]>([
+    ['nothing heard', { ok: true, text: '', mode: 'on-device' }],
+    ['a failure', { ok: false, text: '', error: { kind: 'network', message: 'The network is gone.' } }],
+    ['words with a stretch missed', { ok: true, text: 'one', mode: 'on-device', missed: true, missedNote: 'Part was missed.' }],
+  ])('an older hold that settles with %s puts no notice or failure on the newer one', async (_, result) => {
+    const { transcriber, takes } = slowTranscriber();
+    function Sheet() {
+      const talk = useTalk({}, { transcriber, onWords: () => {} });
+      return (
+        <>
+          <p data-testid="notice">{talk.notice ?? 'none'}</p>
+          <p data-testid="failure">{talk.failure?.kind ?? 'none'}</p>
+          <TalkBar talk={talk} />
+        </>
+      );
+    }
+    render(<Sheet />);
+    await down();
+    await up();
+    await down();
+    await takes[0]!.settle(result);
+    expect(screen.getByTestId('notice').textContent).toBe('none');
+    expect(screen.getByTestId('failure').textContent).toBe('none');
+  });
+
+  it('a hold that ended by itself and settles late leaves the newer hold listening', async () => {
+    const { transcriber, takes } = slowTranscriber();
+    const onWords = vi.fn();
+    render(<TalkBar transcriber={transcriber} onWords={onWords} />);
+    await down();
+    takes[0]!.hear('one');
+    takes[0]!.end();
+    await up();
+    await down();
+    await takes[0]!.settle();
+    expect(onWords.mock.calls.map((call) => call[0])).toEqual(['one']);
+    expect(bar().getAttribute('data-state')).toBe('listening');
+    takes[1]!.hear('two');
+    await up();
+    await takes[1]!.settle();
+    expect(onWords.mock.calls.map((call) => call[0])).toEqual(['one', 'two']);
   });
 });

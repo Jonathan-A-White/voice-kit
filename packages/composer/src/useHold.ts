@@ -69,8 +69,9 @@ export interface HoldOptions {
   /**
    * Given, a recogniser that settles by itself while he holds (it ended and could not be started again) ends the hold there and
    * then, and this gets what the release would have (mw-06ggew.14). Not given, the hold goes on to his release as before.
+   * `newer`: he has pressed again while that was awaited, so the hold on the screen is not this one (mw-06ggew.28).
    */
-  onEnded?: (released: Released) => void;
+  onEnded?: (released: Released, newer: boolean) => void;
 }
 
 export function useHold({ transcriber = browserSpeech, lang, strictLang, appName, record = false, onFailed, onHidden, onEnded }: HoldOptions = {}) {
@@ -90,6 +91,8 @@ export function useHold({ transcriber = browserSpeech, lang, strictLang, appName
   const hold = useRef<object | null>(null);
   // The words on the screen in this hold: a blank update from the recogniser never takes them back.
   const said = useRef('');
+  // How many holds have begun. What awaits a hold's last words compares it, to leave a newer hold's screen alone (mw-06ggew.28).
+  const begun = useRef(0);
   const failed = useRef(onFailed);
   const hidden = useRef(onHidden);
   const ended = useRef(onEnded);
@@ -119,6 +122,7 @@ export function useHold({ transcriber = browserSpeech, lang, strictLang, appName
 
   /** Starts listening. False when the hold could not start (the notice says why). */
   const begin = useCallback((): boolean => {
+    begun.current += 1;
     setNotice(undefined);
     setFailure(undefined);
     buzz(30);
@@ -185,7 +189,8 @@ export function useHold({ transcriber = browserSpeech, lang, strictLang, appName
       },
       onEnd: () => {
         if (hold.current !== thisHold || !ended.current) return;
-        void finishing.current().then((released) => ended.current?.(released));
+        const mine = begun.current;
+        void finishing.current().then((released) => ended.current?.(released, begun.current !== mine));
       },
     });
     if (!started.ok) {
@@ -211,20 +216,28 @@ export function useHold({ transcriber = browserSpeech, lang, strictLang, appName
     listening.current = null;
     hold.current = null;
     buzz(15);
+    // This hold's own words and number, taken before anything is awaited: he may press again meanwhile, and `said` is then the
+    // new hold's (mw-06ggew.28). Nothing newer of this hold is missed: with `hold` cleared its updates are ignored.
+    const words = said.current.trim();
+    const mine = begun.current;
     const held = recording.current;
     recording.current = null;
     const voice = held ? stopRecording(held) : Promise.resolve(undefined);
     const result = await session.stop();
+    // the notice and failure are the screen's: only the latest hold writes them
+    const latest = begun.current === mine;
     if (result.text.trim()) {
       // a stretch that could not be made out: the words that were go, and the notice says what was missed (mw-q6n8m0.5, mw-06ggew.1)
       const missed = result.ok && result.missed ? (result.missedNote ?? MISSED_NOTICE) : undefined;
-      if (missed) setNotice(missed);
+      if (missed && latest) setNotice(missed);
       return { status: 'heard', text: result.text, recording: await voice, ...(missed ? { missed } : {}) };
     }
     // the recogniser settled with no words (a blank final), but the words it showed are his
-    if (said.current.trim()) return { status: 'kept', text: said.current.trim(), recording: await voice };
-    setNotice(result.ok ? 'No speech was heard.' : result.error.message);
-    if (!result.ok) setFailure(result.error);
+    if (words) return { status: 'kept', text: words, recording: await voice };
+    if (latest) {
+      setNotice(result.ok ? 'No speech was heard.' : result.error.message);
+      if (!result.ok) setFailure(result.error);
+    }
     return { status: 'empty' };
   }, []);
   finishing.current = finish;
@@ -311,8 +324,9 @@ export function useBarHold({ onWords, onHoldStart, onHoldEnd, ...options }: BarH
 
   /** The hold is over (not by a release): it closes, and the words heard so far are handed on, kept. */
   const over = useCallback(
-    (ended: HoldEnding, said: string | undefined, recording?: Recording) => {
-      setHolding(false);
+    (ended: HoldEnding, said: string | undefined, recording?: Recording, newer = false) => {
+      // a hold that settled late, after he pressed again, leaves the newer hold listening (mw-06ggew.28)
+      if (!newer) setHolding(false);
       close(true, ended);
       const text = said?.trim();
       if (text) callbacks.current.onWords(text, { status: 'kept', text, recording, ended });
@@ -324,7 +338,10 @@ export function useBarHold({ onWords, onHoldStart, onHoldEnd, ...options }: BarH
     ...options,
     onFailed: (said) => over('error', said),
     onHidden: (said) => over('hidden', said),
-    onEnded: (released) => (released.status === 'heard' || released.status === 'kept' ? over('ended', released.text, released.recording) : over('ended', undefined)),
+    onEnded: (released, newer) =>
+      released.status === 'heard' || released.status === 'kept'
+        ? over('ended', released.text, released.recording, newer)
+        : over('ended', undefined, undefined, newer),
   });
   const { begin, finish, drop } = hold;
 
