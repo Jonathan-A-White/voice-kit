@@ -11,6 +11,7 @@ dependencies) and imports nothing from the other voice-kit libraries.
 - [Install](#install)
 - [Use](#use)
 - [Settings](#settings)
+  - [A mic for one text box (`MicField`)](#a-mic-for-one-text-box-micfield)
   - [Hearing one language only (`strictLang`)](#hearing-one-language-only-strictlang)
   - [Pausing what is read aloud while he talks](#pausing-what-is-read-aloud-while-he-talks)
 - [What the app passes](#what-the-app-passes)
@@ -99,6 +100,36 @@ const talk = useTalk({ talk: 'tap' }, { onWords: ask, transcriber });
 <p>{talk.transcript || talk.notice}</p>
 <TalkBar talk={talk} />
 ```
+
+### A mic for one text box (`MicField`)
+
+For a form with its own text boxes (a note, a description) that only wants a microphone beside one of them. The app keeps its own
+`input` or `textarea`, with its label, name and look; `MicField` takes the box's text and a change callback and draws only the mic:
+
+```tsx
+const [note, setNote] = useState('');
+<label>Note <textarea name="note" value={note} onChange={(e) => setNote(e.target.value)} /></label>
+<MicField value={note} onChange={setNote} label="Hold to talk: Note" lang="en-GB" appName="Cairn" onNotice={setNotice} />
+```
+
+Hold the mic and the words appear in the box as he speaks, added after what it already holds (never replacing it); the next hold adds after
+those. Whatever ends a hold (letting go, sliding off the mic, the phone taking the touch, the recogniser failing, the page hidden) the words
+shown stay in the box, and the pauses of a long hold lose none. It never sends and never saves, and the button is `type="button"`, so a
+`<form>` is not submitted: the box's own Save or Send does that. Space or Enter held on the mic is a hold. On a browser with no speech
+support nothing is drawn and the box works as before. Each mic changes only its own box, so two on a page are safe; the words go after
+what the box held when the hold began, so a box typed into during a hold takes the words at that point, not the new text.
+
+| Prop         | What it does |
+| ------------ | ------------ |
+| `value`, `onChange` | The box's text, and what to set it to (it gets the box's text with the words heard added, as he speaks and once more as the hold ends). |
+| `label`      | The mic's name for a screen reader ('Hold to talk'): name each when a page has several. |
+| `lang`, `strictLang`, `appName` | As for `useTalk` (see below). |
+| `onNotice`   | Gets why a hold could not start or went wrong, worded for him, and `undefined` when the next hold begins: show it beside the box. |
+| `disabled`, `className` | A disabled button; your class beside `bk-composer__micfield`. |
+| `settings`, `transcriber` | `settings.talk` 'hold' (default), 'tap' or 'off' (no mic); the recogniser, as for `TalkBar`. |
+
+Its look is `bk-composer__micfield` (`data-state` 'idle', 'listening', 'latched' or 'slid') and the property `--bk-composer-micfield-size`,
+in `styles.css`.
 
 ### Hearing one language only (`strictLang`)
 
@@ -289,7 +320,7 @@ setting the properties on `:root`, a parent or `.bk-composer`:
 The full list is at the top of `styles.css`. Or leave the file out and style the classes: `bk-composer`
 (`data-mode` 'speak' or 'type', `data-layout` 'bar' or 'field'), `__bar` (`data-state` 'idle', 'listening', 'latched' or
 'slid'), `__status`, `__live`, `__mic-name`, `__hint`, `__quiet-row`, `__quiet` (attach and camera),
-`__type-instead`, `__bar-row`, `__bar-send` (the arrow beside the bar), `__field-row`, `__field-wrap`, `__field`, `__count`, `__mic`, `__send`, `__files`, `__file`, `__file-open` (the button on a file, with `onFileTap`), `__thumb`, `__remove`,
+`__type-instead`, `__bar-row`, `__bar-send` (the arrow beside the bar), `__field-row`, `__field-wrap`, `__field`, `__count`, `__mic`, `__micfield` (MicField's mic), `__send`, `__files`, `__file`, `__file-open` (the button on a file, with `onFileTap`), `__thumb`, `__remove`,
 `__kept`, `__notice`, `__error`.
 
 The class names and properties begin `bk-` for historical reasons: the composer was `@bsv-kit/composer` before it moved
@@ -298,7 +329,7 @@ here, and apps already theme these names, so they did not change.
 ## The parts
 
 The hooks and services the Composer is made of are exported too, for an app that draws its own:
-`TalkBar` and `useTalk` (the bar and its hold alone, words to your `onWords`), `HoldToTalkBar` (the bar when you run the hold: `settings.talk` hold, tap or off; drawn on `useBarPress`, the press logic `useTalk` uses too), `resolveSettings`, `useBarHold` (THE hold behind both bars: press, release, cancel, and every end handed to `onWords` between
+`MicField` (a mic beside one text box), `TalkBar` and `useTalk` (the bar and its hold alone, words to your `onWords`), `HoldToTalkBar` (the bar when you run the hold: `settings.talk` hold, tap or off; drawn on `useBarPress`, the press logic `useTalk` uses too), `resolveSettings`, `useBarHold` (THE hold behind both bars: press, release, cancel, and every end handed to `onWords` between
 `onHoldStart` and `onHoldEnd`; the Composer and `useTalk` both hold through it), `useHold` (the listening under it: begin, finish, drop, the words so far), `browserSpeech`,
 `transcribeRecording` and the `Transcriber` port, `startListening` (the recogniser with its fallbacks and
 the recorded rest of a hold), `openBluetoothInput` and `chooseInput` (which microphone), `VoiceRecorder`.

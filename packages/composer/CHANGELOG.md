@@ -2,6 +2,16 @@
 
 Newest first. Breaking changes come first in a release, each with its migration in one sentence.
 
+## 0.9.0 (not yet tagged)
+
+- New (mw-06ggew.23): `MicField`, a hold-to-talk microphone beside any single text box or text area in an app's own form (the first
+  users are Trade Tracker's and Cairn's forms). The app keeps its own `input` or `textarea`; `MicField` takes the box's `value` and an
+  `onChange(text)` and draws only the mic. The words appear in the box as he speaks, added after what it held, never replacing it, and
+  whatever ends a hold (release, slide off, the recogniser failing, the page hidden) the words shown stay. It never sends, never
+  saves and submits no form; Space or Enter held on the mic is a hold; with no speech support nothing is drawn; each one's words go to
+  its own `onChange`, so with two on a page only the held one gets them. Styles `bk-composer__micfield` (and the property
+  `--bk-composer-micfield-size`) in `styles.css`. README section 'A mic for one text box'.
+
 ## 0.8.1 (2026-10-23, not yet tagged)
 
 - New (mw-rl10piw.15): the entry `voice-kit/composer/listen` (the listen file and its types: `startListening`, `ListenOptions`, `ListenError`, `MicInput`, ...)
