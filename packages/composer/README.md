@@ -228,6 +228,13 @@ box shows. Position it with your own CSS.
 <Composer sendBlocked={checkingPrompts || callFailed} ... />
 ```
 
+**What changes while a send waits (0.9.7).** A hold's voice note is read after he lets go, and `onSend` may take its time. After either
+wait the composer goes by what is so then: a file he removed meanwhile is not sent, `sendBlocked` set meanwhile keeps the words in the box,
+and `onSend`, `onTextChange`, `onNotice` and `refuseFile` are the ones the app gives by then. Words that did not go, or that are kept
+unsent, go back to **the box as it is now**, through the `onTextChange` given now: the composer cannot tell another draft from more typing
+in the same one. So after the app switches drafts those words join the draft on screen, and the draft they were said in is not written to:
+it is never given the other draft's text.
+
 **`renderSend`: your own Send button.** Drawn in place of the composer's, beside the box (`placement: 'field'`) and as the arrow beside the
 bar (`'bar'`). It is given `{ send, canSend, blocked, busy, disabled, label, placement }`; its `send()` goes past `sendBlocked` (your button
 decides that), but not an empty message, a message over `maxLength` or a send under way.

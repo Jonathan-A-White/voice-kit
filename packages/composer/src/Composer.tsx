@@ -331,10 +331,14 @@ export function Composer({
     const value = typeof next === 'function' ? next(latest.current) : next;
     if (value === latest.current) return;
     latest.current = value;
-    if (textProp === undefined) setOwnText(value);
-    onTextChange?.(value);
+    if (now.current.textProp === undefined) setOwnText(value);
+    now.current.onTextChange?.(value);
   }
   const [files, setFiles] = useState<Pending[]>([]);
+  // What the app gives, and the files waiting, as they are now. Code that runs after an await is an older render's: he may have removed a
+  // file since, and the app said sendBlocked or given another draft, so it reads these here and not its own props (mw-06ggew.60).
+  const now = useRef({ files, sendBlocked, sendBy, textProp, onTextChange, onSend, onNotice, refuseFile });
+  now.current = { files, sendBlocked, sendBy, textProp, onTextChange, onSend, onNotice, refuseFile };
   // The hold-to-talk bar is out in place of the text box. It takes the box's place only when the composer opens empty, when a send
   // leaves it empty, or when he asks for it (the mic): never because the words in the box were deleted (mw-06ggew.53).
   const [voice, setVoice] = useState(barFirst && !text.trim());
@@ -399,6 +403,7 @@ export function Composer({
 
   function say(message: string) {
     saidCount.current += 1;
+    const { onNotice } = now.current;
     if (onNotice) onNotice(message);
     else setNotice(message);
   }
@@ -406,7 +411,7 @@ export function Composer({
   async function addFiles(list: FileList | readonly File[]) {
     const accepted: Pending[] = [];
     for (const file of Array.from(list)) {
-      const refusal = refuseFile?.(file);
+      const refusal = now.current.refuseFile?.(file);
       if (refusal) {
         say(refusal);
         continue;
@@ -432,7 +437,7 @@ export function Composer({
     for (const file of attached) takenBySend.current.add(file.id);
     let went = false;
     try {
-      went = (await onSend({ text: words, files: outgoing(attached) })) !== false;
+      went = (await now.current.onSend({ text: words, files: outgoing(attached) })) !== false;
     } catch (err) {
       say(err instanceof Error ? err.message : String(err));
     } finally {
@@ -481,7 +486,7 @@ export function Composer({
     // words that could not be made out are the app's to show too, when it takes the composer's notices
     if (released.missed && onNotice) onNotice(released.missed);
     const voiceNote = released.recording ? await voiceFile(released.recording) : undefined;
-    if (sendBy === 'button' || sendBlocked) {
+    if (now.current.sendBy === 'button' || now.current.sendBlocked) {
       // send 'button': the words wait in the box, nothing selected, for him to fix a word; Send sends them
       // (and so with sendBlocked, the app not being ready for a message: nothing he said is lost)
       flushSync(() => keep(words, voiceNote));
@@ -489,11 +494,12 @@ export function Composer({
       return;
     }
     // files an earlier send still has on its way, or took while the voice note was read, are not sent again
-    const waiting = files.filter((file) => !takenBySend.current.has(file.id));
+    const waiting = now.current.files.filter((file) => !takenBySend.current.has(file.id));
     const going = voiceNote ? [...waiting, voiceNote] : waiting;
     if (await deliver(words, going)) sent(going, saidBefore);
     else {
-      // it did not go: the words and the voice note wait in the box, before any a newer hold kept, nothing he said is lost
+      // it did not go: the words and the voice note wait in the box, before any a newer hold kept, nothing he said is lost. The box as it
+      // is now: the composer cannot tell another draft from more typing, and writes to no draft but the one it shows (mw-06ggew.60)
       setText((current) => (current.trim() ? `${words} ${current.trim()}` : words));
       if (voiceNote) setFiles((current) => [...current, voiceNote]);
       setVoice(false);

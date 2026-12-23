@@ -976,4 +976,163 @@ describe('the Composer, what happens while a send is on its way (mw-06ggew.45)',
       expect(screen.queryByRole('textbox')).toBeNull();
     });
   });
+
+  describe('what he or the app does while a send waits is what counts (mw-06ggew.60)', () => {
+    /** The reading of a voice note waits until the test says; other files are read at once. */
+    function heldVoiceRead() {
+      vi.stubGlobal('MediaRecorder', FakeMediaRecorder);
+      vi.stubGlobal('MediaStream', FakeMediaStream);
+      const getUserMedia = () => Promise.resolve(new FakeMediaStream([{ stop: () => {} }]));
+      Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia }, configurable: true, writable: true });
+      const read = Blob.prototype.arrayBuffer;
+      const waiting: (() => void)[] = [];
+      vi.spyOn(Blob.prototype, 'arrayBuffer').mockImplementation(function (this: Blob) {
+        if (!this.type.startsWith('audio/')) return read.call(this);
+        return new Promise((resolve) => waiting.push(() => resolve(new ArrayBuffer(3))));
+      });
+      return {
+        waiting,
+        finish: async () => {
+          waiting.shift()!();
+          await pass();
+          await pass();
+        },
+      };
+    }
+
+    const attach = async (container: HTMLElement, ...names: string[]) => {
+      const files = names.map((name) => new File(['x'], name, { type: 'text/plain' }));
+      fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files } });
+      // each file's bytes are read for real, off the fake clock
+      await vi.waitFor(() => expect(screen.getByRole('group', { name: 'To send' })).not.toBeNull());
+    };
+
+    /** A hold that heard `words` and was let go. */
+    async function say(transcriber: ReturnType<typeof fakeTranscriber>, words: string) {
+      await down();
+      act(() => transcriber.open());
+      act(() => transcriber.yields(words));
+      await up();
+    }
+
+    it('a file removed while the voice note is read is not sent', async () => {
+      const voice = heldVoiceRead();
+      const transcriber = fakeTranscriber();
+      const onSend = vi.fn<(message: ComposerMessage) => boolean>(() => true);
+      const { container } = render(<Composer transcriber={transcriber} settings={{ attach: true, voiceNote: true }} onSend={onSend} />);
+      await attach(container, 'a.txt');
+      await say(transcriber, 'one');
+      expect(voice.waiting).toHaveLength(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Remove a.txt' }));
+      await voice.finish();
+      expect(onSend.mock.calls.map(([message]) => message.files.map((file) => file.type))).toEqual([['audio/webm']]);
+    });
+
+    it.each([
+      ['the app says sendBlocked', { sendBlocked: true }],
+      ["the app changes send to 'button'", { settings: { voiceNote: true, send: 'button' as const } }],
+    ])('keeps the words in the box and sends nothing when %s while the voice note is read', async (_, change) => {
+      const voice = heldVoiceRead();
+      const transcriber = fakeTranscriber();
+      const onSend = vi.fn(() => true);
+      const composer = (more: object) => <Composer transcriber={transcriber} settings={{ voiceNote: true }} onSend={onSend} {...more} />;
+      const { rerender } = render(composer({}));
+      await say(transcriber, 'one');
+      rerender(composer(change));
+      await voice.finish();
+      expect(onSend).not.toHaveBeenCalled();
+      expect(field().value).toBe('one');
+      expect(screen.getByRole('group', { name: 'To send' }).textContent).toContain('Voice note');
+    });
+
+    it('sends through the onSend the app gives by then, as it reads sendBlocked by then', async () => {
+      const voice = heldVoiceRead();
+      const transcriber = fakeTranscriber();
+      const notReady = vi.fn(() => true);
+      const ready = vi.fn(() => true);
+      const composer = (onSend: () => boolean, sendBlocked: boolean) => (
+        <Composer transcriber={transcriber} settings={{ voiceNote: true }} onSend={onSend} sendBlocked={sendBlocked} />
+      );
+      const { rerender } = render(composer(notReady, true));
+      await say(transcriber, 'one');
+      rerender(composer(ready, false));
+      await voice.finish();
+      expect(notReady).not.toHaveBeenCalled();
+      expect(ready).toHaveBeenCalledTimes(1);
+    });
+
+    /** An app with two drafts, each with an onTextChange of its own; `written` is what each was told. */
+    function twoDrafts(props: Partial<Parameters<typeof Composer>[0]> & Pick<Parameters<typeof Composer>[0], 'onSend'>) {
+      const written = { a: [] as string[], b: [] as string[] };
+      const composer = (draft: 'a' | 'b', text: string) => <Composer {...props} text={text} onTextChange={(next) => written[draft].push(next)} />;
+      return { written, composer };
+    }
+
+    it.each([
+      ['false', false],
+      ['throws', new Error('Could not send.')],
+    ] as const)('a spoken send that fails (%s) after the app gave another draft never writes it into the first', async (_, answer) => {
+      const transcriber = fakeTranscriber();
+      const { onSend, answers } = heldSends();
+      const { written, composer } = twoDrafts({ transcriber, onSend });
+      const { rerender } = render(composer('a', ''));
+      await say(transcriber, 'one');
+      rerender(composer('b', 'other draft'));
+      await answers[0]!(answer);
+      expect(written.a).toEqual([]);
+      expect(written.b).toEqual(['one other draft']);
+    });
+
+    it('words kept unsent after the app gave another draft, while the voice note is read, never write it into the first', async () => {
+      const voice = heldVoiceRead();
+      const transcriber = fakeTranscriber();
+      const { written, composer } = twoDrafts({ transcriber, settings: { voiceNote: true }, sendBlocked: true, onSend: () => true });
+      const { rerender } = render(composer('a', ''));
+      await say(transcriber, 'one');
+      rerender(composer('b', 'other draft'));
+      await voice.finish();
+      expect(written.a).toEqual([]);
+      expect(written.b).toEqual(['other draft one']);
+    });
+
+    it('a typed send that goes after the app gave another draft never writes it into the first', async () => {
+      const { onSend, answers } = heldSends();
+      const { written, composer } = twoDrafts({ mode: 'type', transcriber: fakeTranscriber(), onSend });
+      const { rerender } = render(composer('a', 'one'));
+      await tapSend();
+      rerender(composer('b', 'one more, in the other draft'));
+      await answers[0]!(true);
+      expect(written.a).toEqual([]);
+    });
+
+    it('says a failed send to the onNotice the app gives by then', async () => {
+      const { onSend, answers } = heldSends();
+      const first = vi.fn();
+      const second = vi.fn();
+      const composer = (onNotice: (message: string) => void) => (
+        <Composer mode="type" transcriber={fakeTranscriber()} onSend={onSend} onNotice={onNotice} />
+      );
+      const { rerender } = render(composer(first));
+      type('one');
+      await tapSend();
+      rerender(composer(second));
+      await answers[0]!(new Error('Could not send.'));
+      expect(first).not.toHaveBeenCalled();
+      expect(second).toHaveBeenCalledWith('Could not send.');
+    });
+
+    it('asks the refuseFile the app gives by then of a file added after another was read', async () => {
+      const composer = (refuseFile?: () => string) => (
+        <Composer transcriber={fakeTranscriber()} settings={{ attach: true }} onSend={() => true} refuseFile={refuseFile} />
+      );
+      const { container, rerender } = render(composer());
+      const files = ['a.txt', 'b.txt'].map((name) => new File(['x'], name, { type: 'text/plain' }));
+      fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files } });
+      // the first is still being read
+      rerender(composer(() => 'No more files.'));
+      await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Remove a.txt' })).not.toBeNull());
+      expect(screen.queryByRole('button', { name: 'Remove b.txt' })).toBeNull();
+      expect(screen.getByRole('alert').textContent).toBe('No more files.');
+    });
+  });
 });
