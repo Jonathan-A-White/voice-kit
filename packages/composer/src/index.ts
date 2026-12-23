@@ -10,6 +10,7 @@ export {
   type ResolvedSettings,
   type SettingsInput,
 } from './settings.js';
+export { MicField, type MicFieldProps } from './MicField.js';
 export { TalkBar, DEFAULT_TALK_LABELS, type TalkBarProps, type TalkLabels } from './TalkBar.js';
 export { useTalk, useBarPress, type BarHandlers, type BarPress, type BarPressOptions, type BarState, type HoldEnd, type Talk, type TalkOptions } from './useTalk.js';
 export { useHold, useBarHold, micName, type BarHoldOptions, type HoldEnding, type HoldOptions, type HoldWords, type Released } from './useHold.js';

@@ -22,6 +22,7 @@
      --bk-composer-bar-send-size: 3.5rem
      --bk-composer-mic-size: 2.25rem
      --bk-composer-field-max-height: 200px
+     --bk-composer-micfield-size: 2.75rem  (MicField's mic, the touch target)
      --bk-composer-font-size: 1rem
      --bk-composer-small-font-size: 0.8rem
 */
@@ -299,4 +300,40 @@
 }
 .bk-composer__error {
   color: var(--bk-composer-danger, #dc2626);
+}
+
+/* MicField: the mic beside an app's own text box. Round, quiet while idle, amber while he holds, red while the finger is off it. */
+.bk-composer__micfield {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: var(--bk-composer-micfield-size, 2.75rem);
+  height: var(--bk-composer-micfield-size, 2.75rem);
+  padding: 0;
+  border: 1px solid var(--bk-composer-line, color-mix(in srgb, CanvasText 15%, transparent));
+  border-radius: 999px;
+  background: var(--bk-composer-sunken, color-mix(in srgb, CanvasText 6%, Canvas));
+  color: var(--bk-composer-muted, color-mix(in srgb, CanvasText 65%, transparent));
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: background-color 150ms;
+  cursor: pointer;
+}
+.bk-composer__micfield[data-state='listening'],
+.bk-composer__micfield[data-state='latched'] {
+  border-color: transparent;
+  background: var(--bk-composer-listening, #d97706);
+  color: var(--bk-composer-on-strong, #ffffff);
+}
+.bk-composer__micfield[data-state='slid'] {
+  border-color: transparent;
+  background: var(--bk-composer-danger, #dc2626);
+  color: var(--bk-composer-on-strong, #ffffff);
+}
+.bk-composer__micfield:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
 }
