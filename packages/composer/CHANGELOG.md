@@ -2,6 +2,15 @@
 
 Newest first. Breaking changes come first in a release, each with its migration in one sentence.
 
+## 0.9.3 (2026-12-23, not yet tagged)
+
+- Fixed (mw-06ggew.35): `MicField` could write two holds' words over each other when an older hold that had ended by itself settled after
+  he pressed again. `HoldEnd` gets an optional `hold` (which hold is ending), given while more than one is open. A slide off while such a
+  hold is still settling no longer ends it twice; its `onHoldEnd` comes once, as it settles.
+- Fixed (mw-06ggew.35): in the `Composer`, a spoken send begun while an earlier one was on its way carried the same waiting files again,
+  and the first to finish cleared `busy` for both. Files on their way are not taken again (they wait in the row if their send does not
+  go), and `busy` lasts until every send is done.
+
 ## 0.9.2 (2026-12-23, not yet tagged)
 
 - Fixed (mw-06ggew.28): pressing the mic again before the last hold had settled could lose the first hold's words, or give them as the

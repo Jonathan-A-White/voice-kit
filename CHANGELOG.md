@@ -11,6 +11,11 @@ Each library keeps its own changelog; this one records the repo's releases and p
 - [@voice-kit/wake](packages/wake/CHANGELOG.md)
 - [@voice-kit/handsfree](packages/handsfree/CHANGELOG.md)
 
+## v0.21.3 (2026-12-23)
+
+- @voice-kit/composer 0.9.3 (mw-06ggew.35): an older hold that finishes late no longer swaps two holds' words in `MicField`, and two
+  spoken sends under way no longer send a waiting file twice. See [its changelog](packages/composer/CHANGELOG.md).
+
 ## v0.21.2 (2026-12-23)
 
 - @voice-kit/composer 0.9.2 (mw-06ggew.28): pressing the mic again before the last hold has settled no longer loses the first hold's words
