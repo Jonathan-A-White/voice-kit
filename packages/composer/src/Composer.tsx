@@ -328,7 +328,11 @@ export function Composer({
   const [voice, setVoice] = useState(barFirst);
   // A hold ended without sending and its words wait in the box (until they are sent).
   const [kept, setKept] = useState(false);
-  const [busy, setBusy] = useState(false);
+  // How many sends are under way: a spoken send can begin while an earlier one is still on its way (mw-06ggew.35).
+  const [sending, setSending] = useState(0);
+  const busy = sending > 0;
+  // The files a send has taken: on their way, or gone. A second send leaves them; one that does not go gives its files back.
+  const takenBySend = useRef(new Set<string>());
   // What the composer says about a refused file or a failed send, when the app does not take it (onNotice).
   const [notice, setNotice] = useState<string | undefined>();
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -397,15 +401,18 @@ export function Composer({
 
   /** Hands the message to the app; true when it went. */
   async function deliver(words: string, attached: Pending[]): Promise<boolean> {
-    setBusy(true);
+    setSending((count) => count + 1);
+    for (const file of attached) takenBySend.current.add(file.id);
+    let went = false;
     try {
-      return (await onSend({ text: words, files: outgoing(attached) })) !== false;
+      went = (await onSend({ text: words, files: outgoing(attached) })) !== false;
     } catch (err) {
       say(err instanceof Error ? err.message : String(err));
-      return false;
     } finally {
-      setBusy(false);
+      if (!went) for (const file of attached) takenBySend.current.delete(file.id);
+      setSending((count) => count - 1);
     }
+    return went;
   }
 
   /**
@@ -450,7 +457,9 @@ export function Composer({
       focusQuietly(textarea.current);
       return;
     }
-    const going = voiceNote ? [...files, voiceNote] : files;
+    // files an earlier send still has on its way, or took while the voice note was read, are not sent again
+    const waiting = files.filter((file) => !takenBySend.current.has(file.id));
+    const going = voiceNote ? [...waiting, voiceNote] : waiting;
     if (await deliver(words, going)) sent(going, false);
     else {
       // it did not go: the words and the voice note wait in the box, before any a newer hold kept, nothing he said is lost

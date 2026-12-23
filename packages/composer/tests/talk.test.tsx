@@ -4,7 +4,7 @@
 // bar is a hold; holdDelayMs waits before listening starts; a slide off cancels and says so to onHoldEnd, its words handed on kept.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
-import { browserSpeech, Composer, LATCH_MS, TalkBar, useTalk, type ListenResult, type Transcriber } from '../src/index.js';
+import { browserSpeech, Composer, LATCH_MS, TalkBar, useTalk, type ComposerMessage, type ListenResult, type Transcriber } from '../src/index.js';
 import { useBarPress } from '../src/useTalk.js';
 import { clearInputs, FakeRecognizer, fakeTranscriber, installRecognizer } from './support/fakes.js';
 
@@ -584,6 +584,67 @@ describe('the Composer, a press before the last hold has settled (mw-06ggew.28)'
   it('the older send under way does not disable the bar he is holding', async () => {
     const takes = await twoHolds(() => new Promise<boolean>(() => {}));
     await takes[0]!.settle(heard('one'));
+    expect((bar() as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe('the Composer, two spoken sends under way at once (mw-06ggew.35)', () => {
+  const waiting = [new File(['abc'], 'note.txt', { type: 'text/plain' })];
+  const heard = (text: string): ListenResult => ({ ok: true, text, mode: 'on-device' });
+
+  /** One file waits; hold 1 and hold 2 are both let go and settled, their sends answered only when the test says. */
+  async function twoSends() {
+    const { transcriber, takes } = slowTranscriber();
+    const answers: ((went: boolean) => Promise<void>)[] = [];
+    const onSend = vi.fn<(message: ComposerMessage) => Promise<boolean>>(
+      () =>
+        new Promise((resolve) => {
+          answers.push(async (went) => {
+            resolve(went);
+            await pass();
+          });
+        }),
+    );
+    render(<Composer transcriber={transcriber} incomingFiles={waiting} onSend={onSend} />);
+    await pass();
+    await down();
+    takes[0]!.hear('one');
+    await up();
+    await down();
+    await takes[0]!.settle(heard('one'));
+    takes[1]!.hear('two');
+    await up();
+    await takes[1]!.settle(heard('two'));
+    const sentFiles = () => onSend.mock.calls.map(([message]) => [message.text, message.files.map((file) => file.name)]);
+    return { answers, sentFiles };
+  }
+
+  describe('sends a waiting file once', () => {
+    it('in the first send only', async () => {
+      const { sentFiles } = await twoSends();
+      expect(sentFiles()).toEqual([
+        ['one', ['note.txt']],
+        ['two', []],
+      ]);
+    });
+
+    it('and keeps it in the row when the first send does not go', async () => {
+      const { answers, sentFiles } = await twoSends();
+      await answers[1]!(true);
+      await answers[0]!(false);
+      expect(screen.queryByText('note.txt')).not.toBeNull();
+      expect(sentFiles()[1]).toEqual(['two', []]);
+    });
+  });
+
+  it.each([
+    ['first', 0, 1],
+    ['second', 1, 0],
+  ] as const)('stays busy when only the %s send has finished, until both are done', async (_, done, left) => {
+    const { answers } = await twoSends();
+    await answers[done]!(true);
+    expect((bar() as HTMLButtonElement).disabled).toBe(true);
+    await answers[left]!(true);
     expect((bar() as HTMLButtonElement).disabled).toBe(false);
   });
 });
