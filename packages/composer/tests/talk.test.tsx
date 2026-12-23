@@ -3,10 +3,11 @@
 // (Lampas's Talk sheet, Reader, Welcome, LetterDrill). talk hold|tap|off from the same settings; Space/Enter held on the
 // bar is a hold; holdDelayMs waits before listening starts; a slide off cancels and says so to onHoldEnd, its words handed on kept.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { browserSpeech, Composer, LATCH_MS, TalkBar, useTalk, type ComposerMessage, type ListenResult, type Transcriber } from '../src/index.js';
 import { useBarPress } from '../src/useTalk.js';
-import { clearInputs, FakeRecognizer, fakeTranscriber, installRecognizer } from './support/fakes.js';
+import { clearInputs, FakeMediaRecorder, FakeMediaStream, FakeRecognizer, fakeTranscriber, installRecognizer } from './support/fakes.js';
 
 const pass = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms));
 
@@ -646,5 +647,135 @@ describe('the Composer, two spoken sends under way at once (mw-06ggew.35)', () =
     expect((bar() as HTMLButtonElement).disabled).toBe(true);
     await answers[left]!(true);
     expect((bar() as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe('the Composer, what happens while a send is on its way (mw-06ggew.45)', () => {
+  /** An onSend whose sends are answered only when the test says: true or false, or an Error it throws. */
+  function heldSends() {
+    const answers: ((went: boolean | Error) => Promise<void>)[] = [];
+    const onSend = vi.fn<(message: ComposerMessage) => Promise<boolean>>(
+      () =>
+        new Promise((resolve, reject) => {
+          answers.push(async (went) => {
+            if (went instanceof Error) reject(went);
+            else resolve(went);
+            await pass();
+          });
+        }),
+    );
+    return { onSend, answers };
+  }
+
+  const field = () => screen.getByRole<HTMLTextAreaElement>('textbox');
+  const type = (value: string) => fireEvent.change(field(), { target: { value } });
+  const tapSend = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await pass();
+  };
+
+  describe('a typed send keeps words added while it was on its way', () => {
+    /** He types `first`, taps Send, the box then holds `meanwhile`, and the send goes. */
+    async function typedSend(meanwhile: string | undefined, first = 'one') {
+      const { onSend, answers } = heldSends();
+      render(<Composer mode="type" transcriber={fakeTranscriber()} onSend={onSend} />);
+      type(first);
+      await tapSend();
+      expect(field().disabled).toBe(false);
+      if (meanwhile !== undefined) type(meanwhile);
+      await answers[0]!(true);
+      expect(onSend.mock.calls.map(([message]) => message.text)).toEqual(['one']);
+    }
+
+    it('takes out the sent words and leaves the rest', async () => {
+      await typedSend('one two');
+      expect(field().value).toBe('two');
+    });
+
+    it('takes out what the box held, spaces and all', async () => {
+      await typedSend('one two', 'one ');
+      expect(field().value).toBe('two');
+    });
+
+    it('empties the box when nothing was typed meanwhile', async () => {
+      await typedSend(undefined);
+      expect(field().value).toBe('');
+    });
+
+    it('leaves the box as it is when the sent words themselves were changed', async () => {
+      await typedSend('once');
+      expect(field().value).toBe('once');
+    });
+
+    it('when the app holds the text', async () => {
+      const { onSend, answers } = heldSends();
+      const heard: string[] = [];
+      function App() {
+        const [draft, setDraft] = useState('');
+        return (
+          <Composer
+            mode="type"
+            transcriber={fakeTranscriber()}
+            onSend={onSend}
+            text={draft}
+            onTextChange={(next) => {
+              heard.push(next);
+              setDraft(next);
+            }}
+          />
+        );
+      }
+      render(<App />);
+      type('one');
+      await tapSend();
+      type('one two');
+      await answers[0]!(true);
+      expect(field().value).toBe('two');
+      expect(heard.at(-1)).toBe('two');
+    });
+  });
+
+  it('keeps the notice of an older send that did not go', async () => {
+    const { transcriber, takes } = slowTranscriber();
+    const { onSend, answers } = heldSends();
+    render(<Composer transcriber={transcriber} onSend={onSend} />);
+    const heard = (text: string): ListenResult => ({ ok: true, text, mode: 'on-device' });
+    await down();
+    takes[0]!.hear('one');
+    await up();
+    await down();
+    await takes[0]!.settle(heard('one'));
+    takes[1]!.hear('two');
+    await up();
+    await takes[1]!.settle(heard('two'));
+    await answers[0]!(new Error('Could not send.'));
+    expect(screen.getByRole('alert').textContent).toBe('Could not send.');
+    await answers[1]!(true);
+    expect(screen.queryByRole('alert')?.textContent).toBe('Could not send.');
+    // the next send, begun after the notice was said, goes and clears it
+    await tapSend();
+    await answers[2]!(true);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps the word that the voice note was refused, said as the send began', async () => {
+    vi.stubGlobal('MediaRecorder', FakeMediaRecorder);
+    vi.stubGlobal('MediaStream', FakeMediaStream);
+    const getUserMedia = () => Promise.resolve(new FakeMediaStream([{ stop: () => {} }]));
+    Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia }, configurable: true, writable: true });
+    const transcriber = fakeTranscriber();
+    render(
+      <Composer
+        transcriber={transcriber}
+        recordVoice
+        refuseFile={(file) => (file.type.startsWith('audio/') ? 'Too big.' : undefined)}
+        onSend={() => true}
+      />,
+    );
+    await down();
+    act(() => transcriber.open());
+    act(() => transcriber.yields('one'));
+    await up();
+    expect(screen.queryByRole('alert')?.textContent).toBe('Too big. The words went without the voice note.');
   });
 });

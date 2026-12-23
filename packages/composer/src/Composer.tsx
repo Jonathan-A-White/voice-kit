@@ -207,7 +207,7 @@ export interface ComposerProps {
   initialText?: string;
   /**
    * The words in the box, when the app owns them (drafts, saved prompts): the box shows exactly this, and each change (typed, a hold's
-   * words kept, emptied by a send) goes to onTextChange. Without it the box is the composer's own (initialText).
+   * words kept, what a send took out) goes to onTextChange. Without it the box is the composer's own (initialText).
    */
   text?: string;
   /** Gets the box's words after each change, with `text` or without it (to save a draft as he types). */
@@ -265,6 +265,14 @@ const outgoing = (files: readonly Pending[]): OutgoingFile[] =>
   files.map(({ name, type, bytes, durationMs }) => ({ name, type, bytes, ...(durationMs !== undefined && { durationMs }) }));
 
 const forget = (files: readonly Pending[]) => files.forEach((file) => file.preview && URL.revokeObjectURL(file.preview));
+
+/**
+ * The box's words once a send from it has gone: what it held when the send began is taken out and what came after stays. He changed
+ * the sent words themselves: the box is left as it is, a word sent twice being better than a word lost (mw-06ggew.45).
+ */
+function withoutSent(box: string, held: string): string {
+  return held && box.startsWith(held) ? box.slice(held.length).trimStart() : box;
+}
 
 /** Focuses the box and leaves the scroll position alone: a focus that scrolls can push a phone's page up under its status bar. */
 function focusQuietly(area: HTMLTextAreaElement | null): void {
@@ -335,6 +343,8 @@ export function Composer({
   const takenBySend = useRef(new Set<string>());
   // What the composer says about a refused file or a failed send, when the app does not take it (onNotice).
   const [notice, setNotice] = useState<string | undefined>();
+  // How many times something has been said: a send that goes clears only a notice said before it began (mw-06ggew.45).
+  const saidCount = useRef(0);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const shutter = useRef<HTMLInputElement>(null);
@@ -372,6 +382,7 @@ export function Composer({
   }, [incomingFiles]);
 
   function say(message: string) {
+    saidCount.current += 1;
     if (onNotice) onNotice(message);
     else setNotice(message);
   }
@@ -416,15 +427,16 @@ export function Composer({
   }
 
   /**
-   * It went: what went leaves, and 'speak' goes back to the bar. The box empties when its words are what went (`fromBox`): a
-   * spoken send was not from the box, and words there are a newer hold's, kept while this one was on its way (mw-06ggew.28).
+   * It went: what went leaves, and 'speak' goes back to the bar. A send from the box takes out of it what it held when the send began
+   * (`held`). A spoken send was not from the box (no `held`): words there are a newer hold's, kept while this one was on its way
+   * (mw-06ggew.28). `saidBefore` is saidCount as the send began: a notice said since then stays (mw-06ggew.45).
    */
-  function sent(went: Pending[], fromBox: boolean) {
+  function sent(went: Pending[], saidBefore: number, held?: string) {
     forget(went);
     setFiles((current) => current.filter((file) => !went.includes(file)));
-    if (fromBox) setText('');
+    if (held !== undefined) setText((current) => withoutSent(current, held));
     if (!latest.current.trim()) setKept(false);
-    setNotice(undefined);
+    if (saidCount.current === saidBefore) setNotice(undefined);
     setVoice(barFirst);
   }
 
@@ -447,6 +459,8 @@ export function Composer({
       keep(words, released.recording ? await voiceFile(released.recording) : undefined);
       return;
     }
+    // the send begins here: a voice note refused below is said while it is under way, and stays when the words go
+    const saidBefore = saidCount.current;
     // words that could not be made out are the app's to show too, when it takes the composer's notices
     if (released.missed && onNotice) onNotice(released.missed);
     const voiceNote = released.recording ? await voiceFile(released.recording) : undefined;
@@ -460,7 +474,7 @@ export function Composer({
     // files an earlier send still has on its way, or took while the voice note was read, are not sent again
     const waiting = files.filter((file) => !takenBySend.current.has(file.id));
     const going = voiceNote ? [...waiting, voiceNote] : waiting;
-    if (await deliver(words, going)) sent(going, false);
+    if (await deliver(words, going)) sent(going, saidBefore);
     else {
       // it did not go: the words and the voice note wait in the box, before any a newer hold kept, nothing he said is lost
       setText((current) => (current.trim() ? `${words} ${current.trim()}` : words));
@@ -484,7 +498,8 @@ export function Composer({
     if (busy || disabled || overLimit || (sendBlocked && !force)) return;
     const words = text.trim();
     if (!words && files.length === 0 && !canSendEmpty) return;
-    if (await deliver(words, files)) sent(files, true);
+    const saidBefore = saidCount.current;
+    if (await deliver(words, files)) sent(files, saidBefore, text);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
