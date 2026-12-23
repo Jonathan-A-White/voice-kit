@@ -2,6 +2,16 @@
 
 Newest first. Breaking changes come first in a release, each with its migration in one sentence.
 
+## 0.9.6 (2026-12-23, not yet tagged)
+
+- Fixed (mw-06ggew.53): in the `Composer`, `Kept what you said: tap Send.` could come back over words he typed after deleting the kept ones,
+  or after the app cleared its own `text`. An emptied box now ends the note; a send no longer ends the note of words a hold has kept that an
+  app-owned `text` has not given back yet.
+- Fixed (mw-06ggew.53): a send that ended after the app changed `open` put the old layout back. It now takes the layout as it is then.
+- Fixed (mw-06ggew.53): with the bar first, deleting words that `initialText` or the app had put in the box brought the bar up while he
+  typed. The bar now takes the box's place only when the composer opens empty, when a send leaves it empty, or when he taps the mic. A change
+  of `open` to `'bar'` made while there are words in the box leaves the box.
+
 ## 0.9.5 (2026-12-23, not yet tagged)
 
 - Fixed (mw-06ggew.48): in the `Composer`, when a typed send left words in the box, `Kept what you said: tap Send.` could stay over words
