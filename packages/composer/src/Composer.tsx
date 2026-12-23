@@ -408,12 +408,15 @@ export function Composer({
     }
   }
 
-  /** It went: the box empties, and 'speak' goes back to the bar. */
-  function sent(went: Pending[]) {
+  /**
+   * It went: what went leaves, and 'speak' goes back to the bar. The box empties when its words are what went (`fromBox`): a
+   * spoken send was not from the box, and words there are a newer hold's, kept while this one was on its way (mw-06ggew.28).
+   */
+  function sent(went: Pending[], fromBox: boolean) {
     forget(went);
-    setFiles([]);
-    setText('');
-    setKept(false);
+    setFiles((current) => current.filter((file) => !went.includes(file)));
+    if (fromBox) setText('');
+    if (!latest.current.trim()) setKept(false);
     setNotice(undefined);
     setVoice(barFirst);
   }
@@ -448,10 +451,10 @@ export function Composer({
       return;
     }
     const going = voiceNote ? [...files, voiceNote] : files;
-    if (await deliver(words, going)) sent(going);
+    if (await deliver(words, going)) sent(going, false);
     else {
-      // it did not go: the words and the voice note wait in the box, nothing he said is lost
-      setText(words);
+      // it did not go: the words and the voice note wait in the box, before any a newer hold kept, nothing he said is lost
+      setText((current) => (current.trim() ? `${words} ${current.trim()}` : words));
       if (voiceNote) setFiles((current) => [...current, voiceNote]);
       setVoice(false);
     }
@@ -472,7 +475,7 @@ export function Composer({
     if (busy || disabled || overLimit || (sendBlocked && !force)) return;
     const words = text.trim();
     if (!words && files.length === 0 && !canSendEmpty) return;
-    if (await deliver(words, files)) sent(files);
+    if (await deliver(words, files)) sent(files, true);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -517,8 +520,9 @@ export function Composer({
     label: labels.send,
     placement,
   });
-  // The bar takes the text box's place while there are no words in it.
-  const barOut = voice && talk !== 'off' && text.trim().length === 0 && hold.supported;
+  // The bar takes the text box's place while there are no words in it, and stays while he holds it: an older hold can put words
+  // in the box meanwhile, and a bar taken from under his finger never hears him let go (mw-06ggew.28).
+  const barOut = talk !== 'off' && hold.supported && (holding || (voice && text.trim().length === 0));
   // Pictures or files alone leave the mic beside Send; a voice note recorded (one per message), or words, take it away.
   const showMic = talk !== 'off' && text.trim().length === 0 && !files.some((file) => file.durationMs !== undefined);
   // 'type' always shows Send; 'speak' shows it once there is something to send, the mic standing in for it before.
@@ -615,7 +619,8 @@ export function Composer({
               latchedLabel={hold.mic === 'ready' ? labels.stop : labels.starting}
               dropLabel={labels.drop}
               listening={holding}
-              disabled={busy || disabled}
+              // an older hold's send does not take the bar from a newer hold (mw-06ggew.28)
+              disabled={(busy && !holding) || disabled}
               onPress={press}
               onRelease={() => void hold.release()}
               onAbort={drop}

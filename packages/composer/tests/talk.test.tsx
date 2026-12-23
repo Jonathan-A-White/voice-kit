@@ -4,7 +4,7 @@
 // bar is a hold; holdDelayMs waits before listening starts; a slide off cancels and says so to onHoldEnd, its words handed on kept.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
-import { browserSpeech, LATCH_MS, TalkBar, useTalk, type ListenResult, type Transcriber } from '../src/index.js';
+import { browserSpeech, Composer, LATCH_MS, TalkBar, useTalk, type ListenResult, type Transcriber } from '../src/index.js';
 import { useBarPress } from '../src/useTalk.js';
 import { clearInputs, FakeRecognizer, fakeTranscriber, installRecognizer } from './support/fakes.js';
 
@@ -530,5 +530,60 @@ describe('a press before the last hold has settled (mw-06ggew.28)', () => {
     await up();
     await takes[1]!.settle();
     expect(onWords.mock.calls.map((call) => call[0])).toEqual(['one', 'two']);
+  });
+});
+
+describe('the Composer, a press before the last hold has settled (mw-06ggew.28)', () => {
+  const box = () => screen.queryByRole<HTMLTextAreaElement>('textbox')?.value;
+  const heard = (text: string): ListenResult => ({ ok: true, text, mode: 'on-device' });
+
+  /** Hold 1 hears 'one' and is let go; hold 2 is down on the bar, hold 1 not yet settled. */
+  async function twoHolds(onSend: (text: string) => boolean | Promise<boolean>) {
+    const { transcriber, takes } = slowTranscriber();
+    render(<Composer transcriber={transcriber} onSend={(message) => onSend(message.text)} />);
+    await down();
+    takes[0]!.hear('one');
+    await up();
+    await down();
+    return takes;
+  }
+
+  it('the bar stays under his finger when the older hold keeps its words, and the newer send leaves them', async () => {
+    const onSend = vi.fn((_: string) => true);
+    const takes = await twoHolds(onSend);
+    const held = bar();
+    await takes[0]!.settle();
+    expect(held.isConnected).toBe(true);
+    takes[1]!.hear('two');
+    await up();
+    await takes[1]!.settle(heard('two'));
+    expect(onSend.mock.calls).toEqual([['two']]);
+    expect(box()).toBe('one');
+  });
+
+  it('the older hold being sent leaves the words the newer one kept', async () => {
+    const onSend = vi.fn((_: string) => true);
+    const takes = await twoHolds(onSend);
+    takes[1]!.hear('two');
+    fireEvent.pointerCancel(bar());
+    await pass();
+    await takes[0]!.settle(heard('one'));
+    expect(onSend.mock.calls).toEqual([['one']]);
+    expect(box()).toBe('two');
+  });
+
+  it('the older hold that does not go is put before the words the newer one kept', async () => {
+    const takes = await twoHolds(() => false);
+    takes[1]!.hear('two');
+    fireEvent.pointerCancel(bar());
+    await pass();
+    await takes[0]!.settle(heard('one'));
+    expect(box()).toBe('one two');
+  });
+
+  it('the older send under way does not disable the bar he is holding', async () => {
+    const takes = await twoHolds(() => new Promise<boolean>(() => {}));
+    await takes[0]!.settle(heard('one'));
+    expect((bar() as HTMLButtonElement).disabled).toBe(false);
   });
 });

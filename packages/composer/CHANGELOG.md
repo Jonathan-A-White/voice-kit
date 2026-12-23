@@ -8,6 +8,9 @@ Newest first. Breaking changes come first in a release, each with its migration 
   second hold's words, so those arrived twice. Each release now keeps its own words, a late hold puts no notice or failure on the newer
   one, and a hold that ended by itself and settles late leaves the newer one listening. `useHold`'s `onEnded` gets a second argument,
   `newer`, true when he has pressed again meanwhile.
+- Fixed (mw-06ggew.28): in the `Composer`, an older hold that settled or sent late could take the bar from under a newer hold (so letting
+  go left the mic open), disable it, or wipe the words the newer hold had kept. The bar now stays while he holds it, and a spoken send
+  leaves what is in the box; words of a send that does not go are put before them.
 
 ## 0.9.1 (2026-12-23, not yet tagged)
 
