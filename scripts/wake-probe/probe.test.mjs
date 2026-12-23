@@ -295,7 +295,8 @@ test('--phrase is read from an argument list, and Hey Lampas is the default', ()
   assert.equal(phraseSlugFrom(['--phrase=hey-postern', '--quick']), 'hey-postern');
 });
 
-test('an unknown phrase exits 2 and lists the slugs; --help names --phrase', () => {
+// Seven node processes, one after another: about a second on a calm host.
+test('an unknown phrase exits 2 and lists the slugs; --help names --phrase', { timeout: 60_000 }, () => {
   const bad = spawnSync(process.execPath, [PROBE, 'measure', '--phrase', 'nothing'], { encoding: 'utf8' });
   assert.equal(bad.status, 2);
   assert.match(bad.stderr + bad.stdout, /hey-lampas/);

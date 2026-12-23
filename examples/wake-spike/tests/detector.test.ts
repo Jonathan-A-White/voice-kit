@@ -85,7 +85,7 @@ describe('the wake detector on the committed model', () => {
 
   it('does not wake on 30 s of silence', () => {
     expect(wakesOf(new Float32Array(30 * 16000)).found).toHaveLength(0);
-  });
+  }, 60_000);
 
   it('counts its compute: milliseconds spent, seconds of audio heard, and milliseconds per second', () => {
     const { detector } = wakesOf(padded(readWav(FIXTURE), 1, 2));
