@@ -735,6 +735,69 @@ describe('the Composer, what happens while a send is on its way (mw-06ggew.45)',
     });
   });
 
+  describe('the kept note, after a typed send that leaves words (mw-06ggew.48)', () => {
+    const note = () => screen.queryByText('Kept what you said: tap Send.');
+
+    it('goes with the kept words that were sent, and does not stand over words typed meanwhile', async () => {
+      const { transcriber, takes } = slowTranscriber();
+      const { onSend, answers } = heldSends();
+      render(<Composer transcriber={transcriber} settings={{ send: 'button' }} onSend={onSend} />);
+      await down();
+      takes[0]!.hear('one');
+      await up();
+      await takes[0]!.settle({ ok: true, text: 'one', mode: 'on-device' });
+      expect(note()).not.toBeNull();
+      await tapSend();
+      type('one two');
+      await answers[0]!(true);
+      expect(field().value).toBe('two');
+      expect(note()).toBeNull();
+    });
+
+    it('stays when a hold kept words while the send was on its way', async () => {
+      const { transcriber, takes } = slowTranscriber();
+      const { onSend, answers } = heldSends();
+      render(<Composer transcriber={transcriber} settings={{ send: 'button' }} onSend={onSend} />);
+      await down();
+      takes[0]!.hear('one');
+      await up();
+      fireEvent.click(screen.getByRole('button', { name: 'Type a message' }));
+      type('typed');
+      await tapSend();
+      await takes[0]!.settle({ ok: true, text: 'one', mode: 'on-device' });
+      await answers[0]!(true);
+      expect(field().value).toBe('one');
+      expect(note()).not.toBeNull();
+    });
+  });
+
+  describe("the 'speak' layout, after a typed send (mw-06ggew.48)", () => {
+    /** The bar first; he chooses to type, sends 'one', the box then holds `meanwhile`, and the send goes. */
+    async function typedFromBar(meanwhile?: string) {
+      const { onSend, answers } = heldSends();
+      render(<Composer open="bar" transcriber={fakeTranscriber()} onSend={onSend} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Type a message' }));
+      type('one');
+      await tapSend();
+      if (meanwhile !== undefined) type(meanwhile);
+      await answers[0]!(true);
+    }
+
+    it('keeps the box when words are left and he then clears it', async () => {
+      await typedFromBar('one two');
+      expect(field().value).toBe('two');
+      type('');
+      expect(screen.queryByRole('textbox')).not.toBeNull();
+      expect(screen.queryByRole('button', { name: BAR })).toBeNull();
+    });
+
+    it('goes back to the bar when the box is empty', async () => {
+      await typedFromBar();
+      expect(screen.queryByRole('textbox')).toBeNull();
+      expect(screen.queryByRole('button', { name: BAR })).not.toBeNull();
+    });
+  });
+
   it('keeps the notice of an older send that did not go', async () => {
     const { transcriber, takes } = slowTranscriber();
     const { onSend, answers } = heldSends();

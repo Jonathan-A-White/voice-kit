@@ -336,6 +336,8 @@ export function Composer({
   const [voice, setVoice] = useState(barFirst);
   // A hold ended without sending and its words wait in the box (until they are sent).
   const [kept, setKept] = useState(false);
+  // How many times a hold has kept words: a typed send takes its note away only if none were kept while it was on its way (mw-06ggew.48).
+  const keptCount = useRef(0);
   // How many sends are under way: a spoken send can begin while an earlier one is still on its way (mw-06ggew.35).
   const [sending, setSending] = useState(0);
   const busy = sending > 0;
@@ -427,9 +429,10 @@ export function Composer({
   }
 
   /**
-   * It went: what went leaves, and 'speak' goes back to the bar. A send from the box takes out of it what it held when the send began
-   * (`held`). A spoken send was not from the box (no `held`): words there are a newer hold's, kept while this one was on its way
-   * (mw-06ggew.28). `saidBefore` is saidCount as the send began: a notice said since then stays (mw-06ggew.45).
+   * It went: what went leaves, and with the box then empty 'speak' goes back to the bar; with words left the box stays, so a bar never
+   * takes its place while he clears them (mw-06ggew.48). A send from the box takes out of it what it held when the send began (`held`).
+   * A spoken send was not from the box (no `held`): words there are a newer hold's, kept while this one was on its way (mw-06ggew.28).
+   * `saidBefore` is saidCount as the send began: a notice said since then stays (mw-06ggew.45).
    */
   function sent(went: Pending[], saidBefore: number, held?: string) {
     forget(went);
@@ -437,7 +440,7 @@ export function Composer({
     if (held !== undefined) setText((current) => withoutSent(current, held));
     if (!latest.current.trim()) setKept(false);
     if (saidCount.current === saidBefore) setNotice(undefined);
-    setVoice(barFirst);
+    setVoice(barFirst && !latest.current.trim());
   }
 
   function press() {
@@ -451,6 +454,7 @@ export function Composer({
     setText((current) => (current.trim() ? `${current.trim()} ${said}` : said));
     setVoice(false);
     setKept(true);
+    keptCount.current += 1;
   }
 
   /** What a hold handed on: words it kept (any end but a settled release) wait in the box; words heard on a release are sent. */
@@ -499,7 +503,11 @@ export function Composer({
     const words = text.trim();
     if (!words && files.length === 0 && !canSendEmpty) return;
     const saidBefore = saidCount.current;
-    if (await deliver(words, files)) sent(files, saidBefore, text);
+    const keptBefore = keptCount.current;
+    if (!(await deliver(words, files))) return;
+    // the words a hold had kept went with the box; words kept since the send began are still there (mw-06ggew.48)
+    if (keptCount.current === keptBefore) setKept(false);
+    sent(files, saidBefore, text);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
