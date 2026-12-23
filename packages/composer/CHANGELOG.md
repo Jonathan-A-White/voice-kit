@@ -2,6 +2,15 @@
 
 Newest first. Breaking changes come first in a release, each with its migration in one sentence.
 
+## 0.9.7 (2026-12-23, not yet tagged)
+
+- Fixed (mw-06ggew.60): in the `Composer`, a spoken send with a voice note sent a file he had removed, and sent the words although the app
+  had set `sendBlocked`, when either happened while the voice note was being read. After a wait it now reads the waiting files,
+  `sendBlocked`, `settings.send`, `onSend`, `onNotice` and `refuseFile` as they are then.
+- Fixed (mw-06ggew.60): when the app had given another draft (`text` and `onTextChange`) while a send waited, the composer could write that
+  draft's text into the first one. Words that did not go now join the box as it is now, through the `onTextChange` given now (see the README,
+  "What changes while a send waits").
+
 ## 0.9.6 (2026-12-23, not yet tagged)
 
 - Fixed (mw-06ggew.53): in the `Composer`, `Kept what you said: tap Send.` could come back over words he typed after deleting the kept ones,
