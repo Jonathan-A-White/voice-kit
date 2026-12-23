@@ -2,6 +2,13 @@
 
 Newest first. Breaking changes come first in a release, each with its migration in one sentence.
 
+## 0.9.5 (2026-12-23, not yet tagged)
+
+- Fixed (mw-06ggew.48): in the `Composer`, when a typed send left words in the box, `Kept what you said: tap Send.` could stay over words
+  he had only typed. The note now goes with the words it speaks of; it stays if a hold kept words while the send was on its way.
+- Fixed (mw-06ggew.48): with the bar first (`open="bar"`, the default in 'speak'), a send that left words in the box let the bar take the
+  box's place as soon as he deleted them. A send now goes back to the bar only when the box is empty after it.
+
 ## 0.9.4 (2026-12-23, not yet tagged)
 
 - Fixed (mw-06ggew.45): in the `Composer`, words typed (or kept by a hold) while a typed send was on its way were wiped when it went.

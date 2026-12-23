@@ -11,6 +11,11 @@ Each library keeps its own changelog; this one records the repo's releases and p
 - [@voice-kit/wake](packages/wake/CHANGELOG.md)
 - [@voice-kit/handsfree](packages/handsfree/CHANGELOG.md)
 
+## v0.21.5 (2026-12-23)
+
+- @voice-kit/composer 0.9.5 (mw-06ggew.48): after a typed send that leaves words in the box, the kept note no longer stands over typed
+  words, and the bar no longer takes the box's place while he clears it. See [its changelog](packages/composer/CHANGELOG.md).
+
 ## v0.21.4 (2026-12-23)
 
 - @voice-kit/composer 0.9.4 (mw-06ggew.45): words typed while a message is being sent are no longer wiped when it goes, and a later send
