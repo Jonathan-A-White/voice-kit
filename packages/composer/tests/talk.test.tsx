@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { browserSpeech, LATCH_MS, TalkBar, useTalk } from '../src/index.js';
+import { useBarPress } from '../src/useTalk.js';
 import { clearInputs, FakeRecognizer, fakeTranscriber, installRecognizer } from './support/fakes.js';
 
 const pass = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms));
@@ -166,6 +167,36 @@ describe('talk tap, through useTalk', () => {
     render(<TalkBar transcriber={transcriber} onWords={() => {}} />);
     await press(50);
     expect(transcriber.stopped).toBe(true);
+  });
+});
+
+describe('talk tap: a listen that ends by itself unlatches (mw-06ggew.27)', () => {
+  it('the bar goes idle, and the next quick tap latches a new listen', async () => {
+    const transcriber = fakeTranscriber();
+    render(<TalkBar settings={{ talk: 'tap' }} transcriber={transcriber} onWords={() => {}} />);
+    await press(50);
+    expect(bar().getAttribute('data-state')).toBe('latched');
+    await act(async () => transcriber.fails({ kind: 'no-microphone', message: 'No microphone was found.' }));
+    await pass();
+    expect(bar().getAttribute('data-state')).toBe('idle');
+    await press(50);
+    expect(transcriber.started).toBe(2);
+    expect(bar().getAttribute('data-state')).toBe('latched');
+  });
+
+  it('nothing stays latched: a listen the caller starts again without a press is not latched', () => {
+    const { result, rerender } = renderHook(
+      ({ listening }: { listening: boolean }) => useBarPress({ settings: { talk: 'tap' }, listening, onPress: () => {}, onRelease: () => {}, onAbort: () => {} }),
+      { initialProps: { listening: false } },
+    );
+    act(() => result.current.handlers.onKeyDown({ key: ' ', preventDefault: () => {} } as never));
+    rerender({ listening: true });
+    act(() => result.current.handlers.onKeyUp({ key: ' ' } as never));
+    expect(result.current.state).toBe('latched');
+    rerender({ listening: false });
+    rerender({ listening: true });
+    expect(result.current.state).toBe('listening');
+    expect(result.current.latched).toBe(false);
   });
 });
 

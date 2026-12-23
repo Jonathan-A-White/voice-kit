@@ -4,7 +4,11 @@
     "noEmit": true,
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "jsx": "react-jsx",
-    "types": ["node"]
+    "types": ["node"],
+    "baseUrl": ".",
+    "paths": {
+      "voice-kit/testing/mic": ["../testing/src/mic.ts"]
+    }
   },
   "include": ["src", "tests"]
 }

@@ -8,7 +8,7 @@
 //   useTalk      useBarPress over useBarHold (useHold.ts), the one hold the Composer runs too (mw-06ggew.14): the caller says what
 //                the words do (`onWords`, which gets them however the hold ended) and what must happen around a hold
 //                (`onHoldStart`, `onHoldEnd`), and gets the bar's state and handlers back. TalkBar draws it.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
 import { monotonicNow } from './clock.js';
 import { resolveSettings, type ComposerSettings, type ComposerTalk } from './settings.js';
@@ -90,8 +90,9 @@ export function useBarPress({ settings, listening, onPress, onRelease, onAbort, 
   // The delay's timer fires later: it calls what the last render was given.
   const latest = useRef({ onPress, onRelease, onAbort });
   latest.current = { onPress, onRelease, onAbort };
-  // The listen ended by itself (a failure, the app hidden): nothing stays latched.
-  useEffect(() => {
+  // The listen ended by itself (a failure, the app hidden): nothing stays latched. A layout effect, run before an event can
+  // follow the draw: a passive one can run after the next press has landed and wipe it, leaving the mic open (mw-06ggew.27).
+  useLayoutEffect(() => {
     if (listening) return;
     phase.current = 'idle';
     setShown('idle');

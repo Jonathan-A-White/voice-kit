@@ -4,8 +4,10 @@
 // ends a hold the shown words stay; no speech support, no mic. Run against the kit's speech fakes: the transcriber the test
 // drives by hand, and the fake SpeechRecognition through the real listen path (pauses, failures).
 import { useState } from 'react';
+import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { installMic, type MicFake } from 'voice-kit/testing/mic';
 import { MicField, type MicFieldProps } from '../src/index.js';
 import { clearInputs, FakeRecognizer, fakeTranscriber, installRecognizer } from './support/fakes.js';
 
@@ -406,5 +408,75 @@ describe('the mic itself', () => {
     render(<Form transcriber={transcriber} lang="el-GR" strictLang appName="Cairn" />);
     await down();
     expect(transcriber.options).toMatchObject({ lang: 'el-GR', strictLang: true, appName: 'Cairn' });
+  });
+});
+
+// Real timers, the kit's microphone fake and no act(): act flushes React's effects before a press can land (mw-06ggew.27).
+describe('two holds with no wait between them (the microphone fake)', () => {
+  const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  let fake: MicFake;
+  let acting: boolean | undefined;
+
+  beforeEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    fake = installMic(globalThis, { openMs: 10 });
+    acting = env.IS_REACT_ACT_ENVIRONMENT;
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+  });
+
+  afterEach(() => {
+    env.IS_REACT_ACT_ENVIRONMENT = acting;
+    fake.uninstall();
+  });
+
+  it('both put their words in the box, and the mic ends idle', async () => {
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    const send = (type: string) => host.querySelector('button')!.dispatchEvent(new MouseEvent(type, { bubbles: true }));
+    const state = () => host.querySelector('button')!.getAttribute('data-state');
+    const value = () => host.querySelector('input')!.value;
+    const word = fake.clip.transcript.split(' ')[0]!;
+    // how many words are in by a release depends on the host's speed: what was shown then is what must stay
+    const longerThan = (length: number) => vi.waitFor(() => expect(value().length).toBeGreaterThan(length), { timeout: 10_000, interval: 5 });
+    // resolves in the microtask after the mic is drawn idle: after React's commit, before its passive effects
+    const drawnIdle = () =>
+      new Promise<void>((resolve, reject) => {
+        const observer = new MutationObserver(() => {
+          if (host.querySelector('button')?.getAttribute('data-state') !== 'idle') return;
+          clearTimeout(late);
+          observer.disconnect();
+          resolve();
+        });
+        const late = setTimeout(() => {
+          observer.disconnect();
+          reject(new Error(`the mic never went idle: it is ${state()}`));
+        }, 3000);
+        observer.observe(host, { childList: true, subtree: true, attributes: true });
+      });
+
+    const drawn = drawnIdle();
+    root.render(<Form />);
+    await drawn;
+    send('pointerdown');
+    await longerThan(0);
+    const first = value();
+    const ended = drawnIdle();
+    send('pointerup');
+    await ended;
+    send('pointerdown');
+    await longerThan(first.length);
+    const both = value();
+    send('pointerup');
+    await vi.waitFor(() => expect(state()).toBe('idle'), { timeout: 2000 });
+    // the recogniser's last words have settled
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(first.startsWith(word)).toBe(true);
+    expect(both.startsWith(`${first} ${word}`)).toBe(true);
+    expect(value()).toBe(both);
+    expect(state()).toBe('idle');
+    expect(fake.recognitions).toHaveLength(2);
+    root.unmount();
+    host.remove();
   });
 });
