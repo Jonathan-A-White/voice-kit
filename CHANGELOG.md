@@ -11,6 +11,11 @@ Each library keeps its own changelog; this one records the repo's releases and p
 - [@voice-kit/wake](packages/wake/CHANGELOG.md)
 - [@voice-kit/handsfree](packages/handsfree/CHANGELOG.md)
 
+## v0.21.2 (2026-12-23)
+
+- @voice-kit/composer 0.9.2 (mw-06ggew.28): pressing the mic again before the last hold has settled no longer loses the first hold's words
+  or gives the second's twice. See [its changelog](packages/composer/CHANGELOG.md).
+
 ## v0.21.1 (2026-12-23)
 
 - @voice-kit/composer 0.9.1 (mw-06ggew.27): the microphone no longer stays open after he lets go of a press made just as the bar is drawn

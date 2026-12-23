@@ -2,6 +2,13 @@
 
 Newest first. Breaking changes come first in a release, each with its migration in one sentence.
 
+## 0.9.2 (2026-12-23, not yet tagged)
+
+- Fixed (mw-06ggew.28): pressing the mic again before the last hold had settled could lose the first hold's words, or give them as the
+  second hold's words, so those arrived twice. Each release now keeps its own words, a late hold puts no notice or failure on the newer
+  one, and a hold that ended by itself and settles late leaves the newer one listening. `useHold`'s `onEnded` gets a second argument,
+  `newer`, true when he has pressed again meanwhile.
+
 ## 0.9.1 (2026-12-23, not yet tagged)
 
 - Fixed (mw-06ggew.27): the microphone could stay open after he let go. A press that landed just after the bar was drawn, or just after
