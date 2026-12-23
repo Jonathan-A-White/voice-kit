@@ -11,6 +11,11 @@ Each library keeps its own changelog; this one records the repo's releases and p
 - [@voice-kit/wake](packages/wake/CHANGELOG.md)
 - [@voice-kit/handsfree](packages/handsfree/CHANGELOG.md)
 
+## v0.21.4 (2026-12-23)
+
+- @voice-kit/composer 0.9.4 (mw-06ggew.45): words typed while a message is being sent are no longer wiped when it goes, and a later send
+  no longer clears the notice of an earlier one that did not go. See [its changelog](packages/composer/CHANGELOG.md).
+
 ## v0.21.3 (2026-12-23)
 
 - @voice-kit/composer 0.9.3 (mw-06ggew.35): an older hold that finishes late no longer swaps two holds' words in `MicField`, and two

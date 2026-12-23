@@ -2,6 +2,13 @@
 
 Newest first. Breaking changes come first in a release, each with its migration in one sentence.
 
+## 0.9.4 (2026-12-23, not yet tagged)
+
+- Fixed (mw-06ggew.45): in the `Composer`, words typed (or kept by a hold) while a typed send was on its way were wiped when it went.
+  Now only what was sent leaves the box; if the sent words themselves were changed meanwhile, the box is left as it is.
+- Fixed (mw-06ggew.45): a send that goes no longer clears a notice said while it was on its way (an older send that did not go, a voice
+  note refused). An older notice is cleared, as before.
+
 ## 0.9.3 (2026-12-23, not yet tagged)
 
 - Fixed (mw-06ggew.35): `MicField` could write two holds' words over each other when an older hold that had ended by itself settled after
