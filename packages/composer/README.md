@@ -90,7 +90,9 @@ It is `'kept'` for any other end, the words heard so far, his, to keep unsent fo
 'Kept what you said: tap Send.'): `words.ended` says how it ended, `'cancel'` (a slide off, the phone taking the touch), `'error'` (the
 recogniser failed), `'ended'` (the recogniser ended by itself and could not be started again), `'hidden'` (he left the app), or
 `'release'` (a release the recogniser settled blank). `onHoldStart` comes when listening starts and `onHoldEnd({ cancelled, ended })`
-always follows, so what you paused is given back (`cancelled: false` only for a release).
+always follows, so what you paused is given back (`cancelled: false` only for a release). While he has pressed again before the last
+hold ended, `onHoldEnd` also gets `hold`, which one is ending (1 for the first `onHoldStart`, 2 for the second): if you keep something for
+each hold, pair by it, since an older hold can end after a newer one has begun.
 Space or Enter held on the focused bar is a hold; `holdDelayMs={500}` makes a press wait before listening starts (let go sooner, it is no
 hold); `labels` changes its words; `talk: 'off'` renders nothing. To draw the words so far or the notice beside the bar, run the hold
 yourself and pass it in:

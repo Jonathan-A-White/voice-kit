@@ -70,8 +70,9 @@ export interface HoldOptions {
    * Given, a recogniser that settles by itself while he holds (it ended and could not be started again) ends the hold there and
    * then, and this gets what the release would have (mw-06ggew.14). Not given, the hold goes on to his release as before.
    * `newer`: he has pressed again while that was awaited, so the hold on the screen is not this one (mw-06ggew.28).
+   * `hold`: which hold this was, 1 for the first begin of this hook, 2 for the second, and so on (mw-06ggew.35).
    */
-  onEnded?: (released: Released, newer: boolean) => void;
+  onEnded?: (released: Released, newer: boolean, hold: number) => void;
 }
 
 export function useHold({ transcriber = browserSpeech, lang, strictLang, appName, record = false, onFailed, onHidden, onEnded }: HoldOptions = {}) {
@@ -190,7 +191,7 @@ export function useHold({ transcriber = browserSpeech, lang, strictLang, appName
       onEnd: () => {
         if (hold.current !== thisHold || !ended.current) return;
         const mine = begun.current;
-        void finishing.current().then((released) => ended.current?.(released, begun.current !== mine));
+        void finishing.current().then((released) => ended.current?.(released, begun.current !== mine, mine));
       },
     });
     if (!started.ok) {
@@ -286,6 +287,13 @@ export type HoldEnding = 'release' | 'error' | 'cancel' | 'ended' | 'hidden';
 export interface HoldEnd {
   cancelled: boolean;
   ended: HoldEnding;
+  /**
+   * Which hold ended, given only while another is also open (he pressed again before the last one ended): 1 is the one the first
+   * onHoldStart of this hook announced, 2 the second, and so on. An older hold can end after a newer one has begun, so a caller that
+   * keeps something for each hold pairs them by this, never by order; with it absent there is only one to end (mw-06ggew.35).
+   * (Also absent when the hook is unmounted: then every open hold is over.)
+   */
+  hold?: number;
 }
 
 /**
@@ -313,21 +321,24 @@ export function useBarHold({ onWords, onHoldStart, onHoldEnd, ...options }: BarH
   const [holding, setHolding] = useState(false);
   // How many holds onHoldStart began and onHoldEnd has not yet closed: more than one when he presses again while the last words of the last hold are awaited.
   const open = useRef(0);
+  // How many presses have called onHoldStart: the number of the latest hold, the same count useHold keeps of its begins (mw-06ggew.35).
+  const presses = useRef(0);
   const callbacks = useRef({ onWords, onHoldStart, onHoldEnd });
   callbacks.current = { onWords, onHoldStart, onHoldEnd };
 
-  const close = useCallback((cancelled: boolean, ended: HoldEnding) => {
+  const close = useCallback((cancelled: boolean, ended: HoldEnding, hold: number) => {
     if (open.current === 0) return;
+    const others = open.current > 1;
     open.current -= 1;
-    callbacks.current.onHoldEnd?.({ cancelled, ended });
+    callbacks.current.onHoldEnd?.({ cancelled, ended, ...(others ? { hold } : {}) });
   }, []);
 
   /** The hold is over (not by a release): it closes, and the words heard so far are handed on, kept. */
   const over = useCallback(
-    (ended: HoldEnding, said: string | undefined, recording?: Recording, newer = false) => {
+    (ended: HoldEnding, said: string | undefined, recording?: Recording, newer = false, number = presses.current) => {
       // a hold that settled late, after he pressed again, leaves the newer hold listening (mw-06ggew.28)
       if (!newer) setHolding(false);
-      close(true, ended);
+      close(true, ended, number);
       const text = said?.trim();
       if (text) callbacks.current.onWords(text, { status: 'kept', text, recording, ended });
     },
@@ -338,10 +349,10 @@ export function useBarHold({ onWords, onHoldStart, onHoldEnd, ...options }: BarH
     ...options,
     onFailed: (said) => over('error', said),
     onHidden: (said) => over('hidden', said),
-    onEnded: (released, newer) =>
+    onEnded: (released, newer, number) =>
       released.status === 'heard' || released.status === 'kept'
-        ? over('ended', released.text, released.recording, newer)
-        : over('ended', undefined, undefined, newer),
+        ? over('ended', released.text, released.recording, newer, number)
+        : over('ended', undefined, undefined, newer, number),
   });
   const { begin, finish, drop } = hold;
 
@@ -349,25 +360,33 @@ export function useBarHold({ onWords, onHoldStart, onHoldEnd, ...options }: BarH
   const press = useCallback((): boolean => {
     if (holding) return false;
     open.current += 1;
+    presses.current += 1;
     callbacks.current.onHoldStart?.();
     const started = begin();
     setHolding(started);
-    if (!started) close(true, 'error');
+    if (!started) close(true, 'error', presses.current);
     return started;
   }, [holding, begin, close]);
 
   /** He lets go: the recogniser's last words are awaited, then handed on. */
   const release = useCallback(async (): Promise<Released> => {
     setHolding(false);
+    // taken before the await: he may press again while the last words are awaited
+    const number = presses.current;
     const released = await finish();
     if (released.status === 'idle') return released;
-    close(false, 'release');
+    close(false, 'release', number);
     if (released.status === 'heard' || released.status === 'kept') callbacks.current.onWords(released.text.trim(), { ...released, ended: 'release' });
     return released;
   }, [finish, close]);
 
   /** The hold is over without sending (a slide off, the phone taking the touch, the app's own cancel): the words so far are kept. */
-  const cancel = useCallback(() => over('cancel', drop()), [drop, over]);
+  const cancel = useCallback(() => {
+    const said = drop();
+    // nothing is listening: a hold that ended by itself and is still being settled closes itself, once (mw-06ggew.35)
+    if (said === undefined) setHolding(false);
+    else over('cancel', said);
+  }, [drop, over]);
 
   // The hold went away mid-hold (unmounted): it is over, and what onHoldStart took is given back.
   useEffect(

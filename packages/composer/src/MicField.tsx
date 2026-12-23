@@ -35,8 +35,9 @@ export interface MicFieldProps {
   transcriber?: Transcriber;
 }
 
-/** One hold's words, as far as they are known. */
+/** One hold's words, as far as they are known, and which hold they are (HoldEnd's `hold`). */
 interface Said {
+  hold: number;
   words: string;
 }
 
@@ -54,6 +55,8 @@ export function MicField({ value, onChange, label = 'Hold to talk', lang, strict
   // The box is what it held before the hold, then the words of each hold in turn. More than one hold is in play when he presses
   // again before the recogniser has settled the last one: `open` are those not yet ended, oldest first.
   const run = useRef<{ base: string; holds: Said[]; open: Said[]; ending?: Said }>({ base: value, holds: [], open: [] });
+  // how many holds have begun: the number HoldEnd gives the same hold
+  const begun = useRef(0);
 
   const write = useCallback(() => {
     const next = run.current.holds.reduce((text, hold) => appended(text, hold.words), run.current.base);
@@ -72,13 +75,15 @@ export function MicField({ value, onChange, label = 'Hold to talk', lang, strict
         now.base = latest.current.value;
         now.holds = [];
       }
-      const hold = { words: '' };
+      begun.current += 1;
+      const hold = { hold: begun.current, words: '' };
       now.holds.push(hold);
       now.open.push(hold);
     },
-    // called just before that hold's onWords: a release settles the oldest hold, any other end is the one being held (the newest)
-    onHoldEnd: ({ ended }) => {
-      run.current.ending = ended === 'release' ? run.current.open.shift() : run.current.open.pop();
+    // called just before that hold's onWords. With more than one open it says which: an older one can end after a newer one has begun
+    onHoldEnd: ({ hold }) => {
+      const at = hold === undefined ? 0 : run.current.open.findIndex((said) => said.hold === hold);
+      run.current.ending = at < 0 ? undefined : run.current.open.splice(at, 1)[0];
     },
     // every hold's words, however it ended: a release settles them, any other end keeps the words heard so far
     onWords: (words) => {

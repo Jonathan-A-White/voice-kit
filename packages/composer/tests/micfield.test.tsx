@@ -117,13 +117,13 @@ describe.each(['input', 'textarea'] as const)('a hold by an %s', (as) => {
 
 /** A transcriber whose release does not settle until the test says so, as the recogniser's last words come a moment after the finger lifts. */
 function slowTranscriber() {
-  const holds: { hear(words: string): void; settle(words: string): void }[] = [];
+  const holds: { hear(words: string): void; end(): void; settle(words: string): void }[] = [];
   const transcriber = {
     ...fakeTranscriber(),
     start(options: Parameters<ReturnType<typeof fakeTranscriber>['start']>[0]) {
       let resolve: (result: { ok: true; text: string; mode: 'on-device' }) => void = () => {};
       const settled = new Promise<{ ok: true; text: string; mode: 'on-device' }>((r) => (resolve = r));
-      holds.push({ hear: (words) => options.onInterim?.(words), settle: (text) => resolve({ ok: true, text, mode: 'on-device' }) });
+      holds.push({ hear: (words) => options.onInterim?.(words), end: () => options.onEnd?.(), settle: (text) => resolve({ ok: true, text, mode: 'on-device' }) });
       return { ok: true as const, session: { mode: 'on-device' as const, stop: () => settled, abort: () => {} } };
     },
   };
@@ -157,6 +157,39 @@ describe('held again before the last hold’s words are in', () => {
     await up();
     await settle(holds[1]!, 'three four five');
     expect(box().value).toBe('A. one two three four five');
+  });
+
+  it('an older hold that ended by itself and settles late keeps its own words', async () => {
+    const { transcriber, holds } = slowTranscriber();
+    render(<Form transcriber={transcriber} />);
+    await down();
+    act(() => holds[0]!.hear('one'));
+    act(() => holds[0]!.end());
+    await up();
+    await down();
+    act(() => holds[1]!.hear('two'));
+    await settle(holds[0]!, 'one');
+    expect(box().value).toBe('one two');
+    await up();
+    await settle(holds[1]!, 'two');
+    expect(box().value).toBe('one two');
+  });
+
+  it('a slide off while a hold that ended by itself is still settling leaves the next hold its own words', async () => {
+    const { transcriber, holds } = slowTranscriber();
+    render(<Form transcriber={transcriber} />);
+    await down();
+    act(() => holds[0]!.hear('one'));
+    act(() => holds[0]!.end());
+    fireEvent.pointerCancel(mic());
+    await pass();
+    await down();
+    act(() => holds[1]!.hear('two'));
+    await settle(holds[0]!, 'one');
+    expect(box().value).toBe('one two');
+    await up();
+    await settle(holds[1]!, 'two');
+    expect(box().value).toBe('one two');
   });
 
   it('a second hold slid off keeps its words, and the first’s still settle in their place', async () => {
