@@ -2,6 +2,13 @@
 
 Newest first. Breaking changes come first in a release, each with its migration in one sentence.
 
+## 0.9.8 (2026-12-24, not yet tagged)
+
+- Fixed (mw-06ggew.71): when the app gave `MicField` another draft (`value` and `onChange`) while he held, or before the last words were
+  in, it wrote the first draft's text into the second. Now any `value` it did not write is taken as the box as it is: only words not yet shown
+  go after it (see the README, "A mic for one text box"). So typing during a hold is no longer overwritten, and words saved and
+  cleared mid-hold do not come back. An app whose `onChange` alters the text loses later corrections to words already shown.
+
 ## 0.9.7 (2026-12-23, not yet tagged)
 
 - Fixed (mw-06ggew.60): in the `Composer`, a spoken send with a voice note sent a file he had removed, and sent the words although the app

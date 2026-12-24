@@ -11,6 +11,11 @@ Each library keeps its own changelog; this one records the repo's releases and p
 - [@voice-kit/wake](packages/wake/CHANGELOG.md)
 - [@voice-kit/handsfree](packages/handsfree/CHANGELOG.md)
 
+## v0.21.8 (2026-12-24)
+
+- @voice-kit/composer 0.9.8 (mw-06ggew.71): `MicField` no longer writes one draft's text into another when the app changes `value` and
+  `onChange` during a hold. See [its changelog](packages/composer/CHANGELOG.md).
+
 ## v0.21.7 (2026-12-23)
 
 - @voice-kit/composer 0.9.7 (mw-06ggew.60): a spoken send goes by the files, `sendBlocked` and callbacks as they are when the voice note
