@@ -3,9 +3,11 @@
 // text and a change callback and draws only the mic. Hold it and the words appear in the box as he speaks, added after what the box
 // already held (never replacing it). It never sends and never saves, and submits no form: the box's own Save or Send does.
 // Whatever ends a hold (a release, a slide off, the phone taking the touch, the recogniser failing, the page hidden), the words on
-// the screen stay in the box. It is useTalk's hold (the Composer's: pauses are carried across by listen.ts) with the press and
+// the screen stay in the box. The app can give it another box while a hold or its last words are awaited (another draft, a Save,
+// his typing): what was already shown stays where it was written, and only what is heard from then goes into the box as it is now
+// (mw-06ggew.71). It is useTalk's hold (the Composer's: pauses are carried across by listen.ts) with the press and
 // the keys (Space, Enter held on the mic) of TalkBar. With no speech support in the browser nothing is drawn.
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { Icon } from './icons.js';
 import type { ComposerSettings } from './settings.js';
 import type { Transcriber } from './transcriber.js';
@@ -39,7 +41,11 @@ export interface MicFieldProps {
 interface Said {
   hold: number;
   words: string;
+  /** How many of its first words went into a box the app has changed since: they are not written again. */
+  gone: number;
 }
+
+const split = (words: string): string[] => words.trim().split(/\s+/).filter(Boolean);
 
 /** The words heard added after what the box held: one space between them unless the box is empty or already ends in white space. */
 function appended(base: string, words: string): string {
@@ -52,16 +58,36 @@ export function MicField({ value, onChange, label = 'Hold to talk', lang, strict
   const latest = useRef({ value, onChange, onNotice });
   latest.current = { value, onChange, onNotice };
 
-  // The box is what it held before the hold, then the words of each hold in turn. More than one hold is in play when he presses
-  // again before the recogniser has settled the last one: `open` are those not yet ended, oldest first.
-  const run = useRef<{ base: string; holds: Said[]; open: Said[]; ending?: Said }>({ base: value, holds: [], open: [] });
+  // The box is what it held before the hold (or what the app last made of it), then the words of each hold in turn. More than one
+  // hold is in play when he presses again before the recogniser has settled the last one: `open` are those not yet ended, oldest first.
+  // `written` are the texts given to onChange that the app may still be coming to show.
+  const run = useRef<{ base: string; written: string[]; holds: Said[]; open: Said[]; ending?: Said }>({ base: value, written: [], holds: [], open: [] });
   // how many holds have begun: the number HoldEnd gives the same hold
   const begun = useRef(0);
 
   const write = useCallback(() => {
-    const next = run.current.holds.reduce((text, hold) => appended(text, hold.words), run.current.base);
-    if (next !== latest.current.value) latest.current.onChange(next);
+    const unwritten = (hold: Said) => (hold.gone ? split(hold.words).slice(hold.gone).join(' ') : hold.words);
+    const next = run.current.holds.reduce((text, hold) => appended(text, unwritten(hold)), run.current.base);
+    if (next === latest.current.value) return;
+    run.current.written.push(next);
+    latest.current.onChange(next);
   }, []);
+
+  // A new value that was not written here is the app's: another draft, a Save that emptied the box, or his typing. MicField cannot
+  // tell which, so the box as it is now is what the words go after, and those already shown are left out. A layout effect, so it is
+  // taken in before the words of the same draw are written.
+  useLayoutEffect(() => {
+    const now = run.current;
+    const at = now.written.indexOf(value);
+    if (at >= 0) {
+      // the app has come to this one: the ones before it are no longer expected
+      now.written.splice(0, at);
+      return;
+    }
+    now.base = value;
+    now.written = [];
+    for (const hold of now.holds) hold.gone = split(hold.words).length;
+  }, [value]);
 
   const talk = useTalk(settings, {
     transcriber,
@@ -73,10 +99,11 @@ export function MicField({ value, onChange, label = 'Hold to talk', lang, strict
       // no hold still awaited, or the box emptied since: start again from the box as it is, typing since the last hold and all
       if (now.open.length === 0 || !latest.current.value) {
         now.base = latest.current.value;
+        now.written = [];
         now.holds = [];
       }
       begun.current += 1;
-      const hold = { hold: begun.current, words: '' };
+      const hold = { hold: begun.current, words: '', gone: 0 };
       now.holds.push(hold);
       now.open.push(hold);
     },

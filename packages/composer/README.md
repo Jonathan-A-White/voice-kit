@@ -118,9 +118,13 @@ Hold the mic and the words appear in the box as he speaks, added after what it a
 those. Whatever ends a hold (letting go, sliding off the mic, the phone taking the touch, the recogniser failing, the page hidden) the words
 shown stay in the box, and the pauses of a long hold lose none. It never sends and never saves, and the button is `type="button"`, so a
 `<form>` is not submitted: the box's own Save or Send does that. Space or Enter held on the mic is a hold. On a browser with no speech
-support nothing is drawn and the box works as before. Each mic changes only its own box, so two on a page are safe; the words go after
-what the box held when the hold began, so a box typed into during a hold takes the words at that point, not the new text. Pressing again
+support nothing is drawn and the box works as before. Each mic changes only its own box, so two on a page are safe. Pressing again
 before the recogniser has settled the last hold keeps both, in order; a box your Save empties meanwhile stays empty.
+
+A `value` that `MicField` did not write (another draft, with its `onChange`; your Save; his typing) is taken as the box as it now is: words
+already shown stay where they were written, and only words not yet shown go after the new text, through the `onChange` you give then.
+`MicField` cannot tell those three apart and needs no name for a draft. So set the text `onChange` gives you as it is: if you alter it
+(upper case, a length cap), the recogniser's later corrections to words already shown are not applied.
 
 | Prop         | What it does |
 | ------------ | ------------ |

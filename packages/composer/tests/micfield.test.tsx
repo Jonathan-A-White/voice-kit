@@ -513,3 +513,160 @@ describe('two holds with no wait between them (the microphone fake)', () => {
     host.remove();
   });
 });
+
+// The app gives the same MicField another draft's value and onChange while a hold, or its last words, are awaited (mw-06ggew.71).
+describe('the app gives another draft during a hold', () => {
+  type Draft = 'a' | 'b';
+
+  /** One mic over two drafts the app keeps, `open` saying which draft's value and onChange it is given. */
+  function Drafts({ open, transcriber, toA, toB, startB = 'Bee.' }: { open: Draft; transcriber: MicFieldProps['transcriber']; toA: (text: string) => void; toB: (text: string) => void; startB?: string }) {
+    const [a, setA] = useState('Ay.');
+    const [b, setB] = useState(startB);
+    const change = (next: string) => {
+      (open === 'a' ? setA : setB)(next);
+      (open === 'a' ? toA : toB)(next);
+    };
+    return (
+      <>
+        <input aria-label="Notes" value={open === 'a' ? a : b} onChange={(e) => change(e.target.value)} />
+        <MicField value={open === 'a' ? a : b} onChange={change} transcriber={transcriber} />
+      </>
+    );
+  }
+
+  function drafts(startB?: string) {
+    const { transcriber, holds } = slowTranscriber();
+    const toA = vi.fn();
+    const toB = vi.fn();
+    const props = { transcriber, toA, toB, ...(startB === undefined ? {} : { startB }) };
+    const { rerender } = render(<Drafts open="a" {...props} />);
+    const show = (open: Draft) => rerender(<Drafts open={open} {...props} />);
+    const hear = (hold: number, words: string) => act(() => holds[hold]!.hear(words));
+    const settle = async (hold: number, words: string) => {
+      await act(async () => holds[hold]!.settle(words));
+      await pass();
+    };
+    const givenToB = () => toB.mock.calls.map(([text]) => text as string);
+    return { toA, givenToB, show, hear, settle };
+  }
+
+  it('while he holds: only the words heard since go to the other draft, and none of the first’s text', async () => {
+    const { toA, givenToB, show, hear, settle } = drafts();
+    await down();
+    hear(0, 'one');
+    show('b');
+    hear(0, 'one two');
+    expect(box().value).toBe('Bee. two');
+    await up();
+    await settle(0, 'one two three');
+    expect(box().value).toBe('Bee. two three');
+    expect(givenToB()).toEqual(['Bee. two', 'Bee. two three']);
+    expect(toA.mock.calls).toEqual([['Ay. one']]);
+    show('a');
+    expect(box().value).toBe('Ay. one');
+  });
+
+  it('after the release, before the last words: the first’s shown words and text stay out of the other draft', async () => {
+    const { givenToB, show, hear, settle } = drafts();
+    await down();
+    hear(0, 'one');
+    await up();
+    show('b');
+    await settle(0, 'one two');
+    expect(box().value).toBe('Bee. two');
+    expect(givenToB()).toEqual(['Bee. two']);
+  });
+
+  it('before any word was shown: the words join the draft given by then', async () => {
+    const { toA, givenToB, show, settle } = drafts();
+    await down();
+    await up();
+    show('b');
+    await settle(0, 'one');
+    expect(givenToB()).toEqual(['Bee. one']);
+    expect(toA).not.toHaveBeenCalled();
+  });
+
+  it('an empty other draft is not given the first’s text by the words that follow', async () => {
+    const { givenToB, show, hear } = drafts('');
+    await down();
+    hear(0, 'one');
+    show('b');
+    hear(0, 'one two');
+    expect(givenToB()).toEqual(['two']);
+    await up();
+  });
+
+  it('held again on the other draft before the first hold’s last words are in', async () => {
+    const { givenToB, show, hear, settle } = drafts();
+    await down();
+    hear(0, 'one');
+    await up();
+    show('b');
+    await down();
+    hear(1, 'three');
+    expect(box().value).toBe('Bee. three');
+    await settle(0, 'one two');
+    expect(box().value).toBe('Bee. two three');
+    await up();
+    await settle(1, 'three');
+    expect(box().value).toBe('Bee. two three');
+    for (const text of givenToB()) expect(text).not.toMatch(/Ay|one/);
+  });
+
+  it('text he types while the last words are awaited is not overwritten', async () => {
+    const { transcriber, holds } = slowTranscriber();
+    render(<Form start="A." transcriber={transcriber} />);
+    await down();
+    act(() => holds[0]!.hear('one'));
+    await up();
+    fireEvent.change(box(), { target: { value: 'A. one, typed' } });
+    await act(async () => holds[0]!.settle('one two'));
+    await pass();
+    expect(box().value).toBe('A. one, typed two');
+  });
+
+  it('a Save that empties the box while he holds does not bring the saved words back', async () => {
+    const { transcriber, holds } = slowTranscriber();
+    render(<Form transcriber={transcriber} />);
+    await down();
+    act(() => holds[0]!.hear('milk'));
+    fireEvent.change(box(), { target: { value: '' } });
+    act(() => holds[0]!.hear('milk eggs'));
+    expect(box().value).toBe('eggs');
+    await up();
+  });
+});
+
+describe('an app that shows the new value late (mw-06ggew.71)', () => {
+  it('is not taken for another box: the words are written once, after what was there', async () => {
+    let show = () => {};
+    function Late({ transcriber }: { transcriber: MicFieldProps['transcriber'] }) {
+      const [text, setText] = useState('A.');
+      const [waiting, setWaiting] = useState<string[]>([]);
+      // shows the texts given to it one at a time, each when the test says
+      show = () => {
+        setText(waiting[0]!);
+        setWaiting(waiting.slice(1));
+      };
+      return (
+        <>
+          <input aria-label="Notes" value={text} readOnly />
+          <MicField value={text} onChange={(next) => setWaiting((all) => [...all, next])} transcriber={transcriber} />
+        </>
+      );
+    }
+    const transcriber = fakeTranscriber();
+    render(<Late transcriber={transcriber} />);
+    await down();
+    act(() => transcriber.yields('one'));
+    act(() => transcriber.yields('one two'));
+    act(() => show());
+    expect(box().value).toBe('A. one');
+    act(() => transcriber.yields('one two three'));
+    act(() => show());
+    act(() => show());
+    expect(box().value).toBe('A. one two three');
+    await up();
+  });
+});
